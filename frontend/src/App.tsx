@@ -6,6 +6,9 @@ import { useAuth } from './features/auth/useAuth'
 import { HistoryPage } from './features/history/HistoryPage'
 import { HomePage } from './features/home/HomePage'
 import { PracticePage } from './features/practice/PracticePage'
+import { ResumeDetailPage } from './features/resume/ResumeDetailPage'
+import { ResumeFormPage } from './features/resume/ResumeFormPage'
+import { ResumeListPage } from './features/resume/ResumeListPage'
 import { setUnauthorizedHandler } from './shared/api/client'
 import { AppShell } from './shared/ui/AppShell'
 import { ErrorBanner } from './shared/ui/ErrorBanner'
@@ -80,6 +83,9 @@ function AuthenticatedApp() {
         <Route path="/practices" element={<HistoryPage />} />
         <Route path="/practices/:practiceId" element={<PracticePage />} />
         <Route path="/me" element={<MyPage onLogout={logoutAction} />} />
+        <Route path="/resumes" element={<ResumeListPage />} />
+        <Route path="/resumes/new" element={<ResumeFormPage />} />
+        <Route path="/resumes/:resumeId" element={<ResumeDetailPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </AppShell>

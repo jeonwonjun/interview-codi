@@ -11,6 +11,7 @@ const question = {
   orderNo: 1,
   content: '최근 프로젝트에서 본인이 맡은 기능 하나를 설명해 주세요.',
   sourceKind: 'EXPERIENCE_PRESET' as const,
+  sourceQuote: null,
   skipped: false,
   current: true,
   attempts: [] as AnswerAttempt[],
@@ -25,6 +26,7 @@ function practiceWith(attempts: AnswerAttempt[]): Practice {
     completedAt: null,
     canProceed: true,
     readOnlyReason: null,
+    resume: null,
     questions: [{ ...question, attempts }],
     followUpRequest: null,
   }
@@ -250,5 +252,68 @@ describe('음성 답변', () => {
     expect(screen.getByLabelText('내 답변')).toBeTruthy()
     expect(screen.getByRole('heading', { name: '최근 프로젝트에서 본인이 맡은 기능 하나를 설명해 주세요.' })).toBeTruthy()
     expect(screen.getByRole('button', { name: '말로 답하기' })).toBeTruthy()
+  })
+})
+
+describe('이력서 연습', () => {
+  const QUOTE = '같은 좌석에 예약이 동시에 들어오면 두 건이 모두 저장되는 문제가 있었습니다.'
+
+  function resumePractice(overrides: Partial<Practice> = {}): Practice {
+    const base = practiceWith([])
+    return {
+      ...base,
+      startMode: 'RESUME',
+      resume: { id: 7, title: '백엔드 이력서', experienceName: '좌석 예약 서비스', deleted: false },
+      questions: [{ ...base.questions[0], sourceKind: 'RESUME', sourceQuote: QUOTE }],
+      ...overrides,
+    }
+  }
+
+  it('질문의 근거 문장과 고른 경험을 함께 보여 준다', async () => {
+    fakeServer({ 'GET /api/practices/1': ok(resumePractice()) })
+    renderPage()
+
+    const card = await screen.findByLabelText('현재 질문')
+    expect(card.textContent).toContain('이력서에서 가져온 문장')
+    expect(card.textContent).toContain(QUOTE)
+    expect(card.textContent).toContain('좌석 예약 서비스')
+  })
+
+  it('이력서를 지운 연습은 근거 문장을 남긴 채 기록만 보여 준다', async () => {
+    fakeServer({
+      'GET /api/practices/1': ok(
+        resumePractice({
+          canProceed: false,
+          readOnlyReason: 'RESUME_DELETED',
+          resume: { id: 7, title: '백엔드 이력서', experienceName: '좌석 예약 서비스', deleted: true },
+        }),
+      ),
+    })
+    renderPage()
+
+    expect(await screen.findByText(/이력서를 지워서 이 연습은 기록만 볼 수 있어요/)).toBeTruthy()
+    expect(screen.getByText(QUOTE)).toBeTruthy()
+    expect(screen.queryByLabelText('내 답변')).toBeNull()
+  })
+
+  it('진행 중에 이력서가 지워지면 안내와 함께 기록 보기로 바뀐다', async () => {
+    const deleted = resumePractice({
+      canProceed: false,
+      readOnlyReason: 'RESUME_DELETED',
+      resume: { id: 7, title: '백엔드 이력서', experienceName: '좌석 예약 서비스', deleted: true },
+    })
+    fakeServer({
+      'GET /api/practices/1': [ok(resumePractice()), ok(deleted)],
+      'POST /api/questions/10/skip': () => ({
+        status: 409,
+        body: { code: 'RESUME_DELETED', detail: '이력서를 지워서 이 연습은 기록만 볼 수 있어요.' },
+      }),
+    })
+    renderPage()
+
+    await userEvent.click(await screen.findByRole('button', { name: '질문 넘기기' }))
+
+    expect(await screen.findByText(/녹음 듣기와 연습 삭제는 할 수 있어요/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '질문 넘기기' })).toBeNull()
   })
 })
