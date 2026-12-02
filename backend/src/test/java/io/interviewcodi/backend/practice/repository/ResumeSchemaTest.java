@@ -1,4 +1,4 @@
-package io.interviewcodi.backend.resume.repository;
+package io.interviewcodi.backend.practice.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -25,7 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class ResumeSchemaTest {
 
-    private static final AtomicLong NEXT_KAKAO_USER_ID = new AtomicLong(6_000_000L);
+    private static final AtomicLong NEXT_KAKAO_USER_ID = new AtomicLong(8_000_000L);
 
     @Autowired
     private JdbcClient jdbcClient;

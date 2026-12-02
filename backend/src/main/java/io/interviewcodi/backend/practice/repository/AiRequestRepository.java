@@ -48,6 +48,46 @@ public class AiRequestRepository {
                 .single();
     }
 
+    /**
+     * 이력서 분석 요청을 쌓는다. 이력서 저장과 같은 트랜잭션에서 호출한다. 분석은 연습이 아니라 이력서를 가리킨다.
+     * 종류는 워커가 분석을 처리하게 될 때 {@code AiRequestKind}에 더한다. 그전까지는 워커가 꺼내 가지 않는다.
+     */
+    public long insertResumeAnalysisPending(long resumeId) {
+        return jdbcClient.sql("""
+                        insert into ai_requests (kind, resume_id)
+                        values ('RESUME_ANALYSIS', :resumeId)
+                        returning id
+                        """)
+                .param("resumeId", resumeId)
+                .query(Long.class)
+                .single();
+    }
+
+    public Optional<ResumeAnalysisRow> findLatestResumeAnalysis(long resumeId) {
+        return jdbcClient.sql("""
+                        select id, status
+                        from ai_requests
+                        where resume_id = :resumeId and kind = 'RESUME_ANALYSIS'
+                        order by id desc
+                        limit 1
+                        """)
+                .param("resumeId", resumeId)
+                .query(ResumeAnalysisRow.class)
+                .optional();
+    }
+
+    /** 아직 꺼내지 않은 분석 요청을 버린다. 처리 중인 요청은 워커가 결과를 반영할 때 이력서 삭제를 확인하고 버린다. */
+    public int discardPendingResumeAnalysis(long resumeId, DiscardReason reason) {
+        return jdbcClient.sql("""
+                        update ai_requests
+                        set status = 'DISCARDED', discard_reason = :reason, finished_at = now(), updated_at = now()
+                        where resume_id = :resumeId and kind = 'RESUME_ANALYSIS' and status = 'PENDING'
+                        """)
+                .param("resumeId", resumeId)
+                .param("reason", reason.name())
+                .update();
+    }
+
     /** 녹음별 가장 최근 인식 요청. */
     public List<TranscribeRow> findLatestTranscribeRequests(long practiceId) {
         return jdbcClient.sql("""
@@ -310,5 +350,8 @@ public class AiRequestRepository {
     }
 
     public record TranscribeRow(long id, long recordingId, AiRequestStatus status) {
+    }
+
+    public record ResumeAnalysisRow(long id, AiRequestStatus status) {
     }
 }

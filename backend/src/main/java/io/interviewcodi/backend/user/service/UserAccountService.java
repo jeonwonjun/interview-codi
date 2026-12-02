@@ -5,6 +5,8 @@ import io.interviewcodi.backend.user.repository.UserRepository;
 import io.interviewcodi.backend.user.repository.UserRepository.UserStatus;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 카카오 회원번호로 서비스 내부 사용자를 찾거나 처음이면 생성한다.
@@ -40,5 +42,17 @@ public class UserAccountService {
             throw new DeletedUserException(existing.id());
         }
         return existing.id();
+    }
+
+    /**
+     * 사용자별 개수 상한을 세는 동안 같은 사용자의 다른 저장을 기다리게 한다. 호출한 트랜잭션이 끝날 때 풀린다.
+     * 개수를 센 뒤 저장하기 사이에 다른 저장이 끼면 상한을 넘을 수 있어서다. 잠금이 바로 풀리지 않도록
+     * 저장과 같은 트랜잭션 안에서만 부른다.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockForLimitCheck(long userId) {
+        if (!userRepository.lockForUpdate(userId)) {
+            throw new IllegalStateException("Active user not found: " + userId);
+        }
     }
 }
