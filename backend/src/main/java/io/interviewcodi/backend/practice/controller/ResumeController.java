@@ -2,10 +2,13 @@ package io.interviewcodi.backend.practice.controller;
 
 import io.interviewcodi.backend.auth.domain.LoginUser;
 import io.interviewcodi.backend.practice.dto.CreateResumeRequest;
+import io.interviewcodi.backend.practice.dto.PdfTextResponse;
 import io.interviewcodi.backend.practice.dto.ResumeListResponse;
 import io.interviewcodi.backend.practice.dto.ResumeResponse;
+import io.interviewcodi.backend.practice.service.ResumePdfService;
 import io.interviewcodi.backend.practice.service.ResumeService;
 import io.interviewcodi.backend.practice.service.ResumeService.CreateResult;
+import java.io.InputStream;
 import java.net.URI;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -22,9 +25,22 @@ import org.springframework.web.bind.annotation.RestController;
 class ResumeController {
 
     private final ResumeService resumeService;
+    private final ResumePdfService resumePdfService;
 
-    ResumeController(ResumeService resumeService) {
+    ResumeController(ResumeService resumeService, ResumePdfService resumePdfService) {
         this.resumeService = resumeService;
+        this.resumePdfService = resumePdfService;
+    }
+
+    /**
+     * PDF에서 글만 뽑아 돌려준다. 아무것도 저장하지 않는다.
+     * <p>
+     * multipart 대신 PDF를 요청 본문 그대로({@code application/pdf}) 받는다. multipart 파일은 서블릿이 임시 파일로
+     * 디스크에 쓰기 때문이다(5-4 "디스크에 쓰지 않는다").
+     */
+    @PostMapping(path = "/pdf-text", consumes = "application/pdf")
+    ResponseEntity<PdfTextResponse> extractPdfText(LoginUser loginUser, InputStream body) {
+        return ResponseEntity.ok(resumePdfService.extractText(body));
     }
 
     /** 새로 저장하면 201, 같은 {@code clientRequestId}를 다시 보낸 경우 처음 결과와 200. */

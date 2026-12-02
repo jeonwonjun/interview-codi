@@ -35,7 +35,12 @@ public enum ErrorCode {
     RESUME_NOT_FOUND(HttpStatus.NOT_FOUND, "이력서를 찾을 수 없습니다."),
     RESUME_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "이력서는 20개까지 저장할 수 있어요. 쓰지 않는 이력서를 지운 뒤 다시 저장해 주세요."),
     RESUME_EXPERIENCE_NOT_FOUND(HttpStatus.NOT_FOUND, "이력서에서 고른 경험을 찾을 수 없습니다."),
-    RESUME_DELETED(HttpStatus.CONFLICT, "이력서를 지워서 이 연습은 기록만 볼 수 있어요.");
+    RESUME_DELETED(HttpStatus.CONFLICT, "이력서를 지워서 이 연습은 기록만 볼 수 있어요."),
+
+    PDF_TOO_LARGE(HttpStatus.BAD_REQUEST, "PDF는 5MB, 10쪽까지 올릴 수 있어요. 내용을 붙여넣어 주세요."),
+    PDF_ENCRYPTED(HttpStatus.BAD_REQUEST, "암호가 걸린 PDF는 읽을 수 없어요. 내용을 붙여넣어 주세요."),
+    INVALID_PDF(HttpStatus.BAD_REQUEST, "PDF 파일을 열 수 없어요. 내용을 붙여넣어 주세요."),
+    PDF_NO_TEXT(HttpStatus.BAD_REQUEST, "글을 읽을 수 없는 PDF예요. 내용을 붙여넣어 주세요.");
 
     private final HttpStatus status;
     private final String message;
