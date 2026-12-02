@@ -17,11 +17,12 @@ import java.util.Optional;
  * <li>질문이 하나도 남지 않은 경험, 이름이 빈 경험은 버린다.</li>
  * <li>경험은 5개, 경험마다 질문은 3개까지. 이름·설명이 길면 자른다(화면 표시용이라 잘라도 근거가 바뀌지 않는다).</li>
  * </ul>
+ * 생성 품질 평가(resumeEval)도 서비스와 같은 기준으로 세려고 이 클래스를 쓴다.
  */
-final class ResumeAnalysisGrounding {
+public final class ResumeAnalysisGrounding {
 
     static final int MAX_EXPERIENCES = 5;
-    static final int MAX_QUESTIONS_PER_EXPERIENCE = 3;
+    public static final int MAX_QUESTIONS_PER_EXPERIENCE = 3;
     private static final int MAX_NAME_LENGTH = 100;
     private static final int MAX_SUMMARY_LENGTH = 300;
     private static final int MAX_QUESTION_LENGTH = 500;
@@ -30,7 +31,7 @@ final class ResumeAnalysisGrounding {
     }
 
     /** @param maskedContent AI에 보낸 본문 */
-    static List<GroundedExperience> ground(String maskedContent, GeneratedAnalysis analysis) {
+    public static List<GroundedExperience> ground(String maskedContent, GeneratedAnalysis analysis) {
         List<GroundedExperience> grounded = new ArrayList<>();
         for (GeneratedExperience experience : analysis.experiences()) {
             if (grounded.size() == MAX_EXPERIENCES) {
