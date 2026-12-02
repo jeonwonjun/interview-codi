@@ -35,7 +35,7 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform {
-		excludeTags 'load', 'eval', 'stt-eval'
+		excludeTags 'load', 'eval', 'stt-eval', 'resume-eval'
 	}
 }
 
@@ -83,6 +83,24 @@ tasks.register('sttEval', Test) {
 	classpath = sourceSets.test.runtimeClasspath
 	useJUnitPlatform {
 		includeTags 'stt-eval'
+	}
+	systemProperties System.properties.findAll { it.key.toString().startsWith('eval.') }
+	outputs.upToDateWhen { false }
+	testLogging {
+		showStandardStreams = true
+	}
+}
+
+// 이력서 분석(경험·질문 찾기) 평가. 평가 이력서는 가상 이력서다(src/test/resources/eval/resume-analysis-v1.json).
+// ./gradlew resumeEval -Deval.models=gpt-6.1-terra -Deval.repeat=3                    (계획만 출력)
+// ./gradlew resumeEval -Deval.models=gpt-6.1-terra -Deval.repeat=3 -Deval.execute=true (실제 호출)
+tasks.register('resumeEval', Test) {
+	description = 'Runs resume analysis evaluations tagged with "resume-eval".'
+	group = 'verification'
+	testClassesDirs = sourceSets.test.output.classesDirs
+	classpath = sourceSets.test.runtimeClasspath
+	useJUnitPlatform {
+		includeTags 'resume-eval'
 	}
 	systemProperties System.properties.findAll { it.key.toString().startsWith('eval.') }
 	outputs.upToDateWhen { false }
