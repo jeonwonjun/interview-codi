@@ -48,10 +48,7 @@ public class AiRequestRepository {
                 .single();
     }
 
-    /**
-     * 이력서 분석 요청을 쌓는다. 이력서 저장과 같은 트랜잭션에서 호출한다. 분석은 연습이 아니라 이력서를 가리킨다.
-     * 종류는 워커가 분석을 처리하게 될 때 {@code AiRequestKind}에 더한다. 그전까지는 워커가 꺼내 가지 않는다.
-     */
+    /** 이력서 분석 요청을 쌓는다. 이력서 저장과 같은 트랜잭션에서 호출한다. 분석은 연습이 아니라 이력서를 가리킨다. */
     public long insertResumeAnalysisPending(long resumeId) {
         return jdbcClient.sql("""
                         insert into ai_requests (kind, resume_id)
@@ -209,7 +206,7 @@ public class AiRequestRepository {
                             order by id
                             limit 1
                             for update skip locked)
-                        returning id, practice_id, kind, answer_revision_id, recording_id, attempt_count, lease_token
+                        returning id, practice_id, resume_id, kind, answer_revision_id, recording_id, attempt_count, lease_token
                         """)
                 .param("leaseToken", leaseToken)
                 .param("leaseSeconds", lease.toSeconds())
@@ -340,8 +337,11 @@ public class AiRequestRepository {
     }
 
     /** TRANSCRIBE는 {@code recordingId}만, 나머지 종류는 {@code answerRevisionId}만 있다(DB 검사 제약). */
-    public record ClaimedRequest(long id, long practiceId, AiRequestKind kind, Long answerRevisionId, Long recordingId,
-                                 int attemptCount, UUID leaseToken) {
+    /**
+     * 꺼낸 요청. 이력서 분석(RESUME_ANALYSIS)은 {@code practiceId} 대신 {@code resumeId}가 있고, 나머지는 반대다.
+     */
+    public record ClaimedRequest(long id, Long practiceId, Long resumeId, AiRequestKind kind, Long answerRevisionId,
+                                 Long recordingId, int attemptCount, UUID leaseToken) {
     }
 
     /** 인식 요청(TRANSCRIBE)은 {@code answerRevisionId}가 null이고 {@code recordingId}가 있다. */

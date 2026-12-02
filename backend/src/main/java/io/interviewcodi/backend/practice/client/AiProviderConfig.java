@@ -47,6 +47,11 @@ class AiProviderConfig {
         return new LlmFollowUpQuestionGenerator(client);
     }
 
+    @Bean
+    ResumeAnalyzer llmResumeAnalyzer(StructuredLlmClient client) {
+        return new LlmResumeAnalyzer(client);
+    }
+
     private static void requireKey(String key, String name) {
         if (key == null || key.isBlank()) {
             throw new IllegalStateException("practice.ai.provider requires " + name);

@@ -2,6 +2,7 @@ package io.interviewcodi.backend.practice.service;
 
 import io.interviewcodi.backend.common.error.BusinessException;
 import io.interviewcodi.backend.common.error.ErrorCode;
+import io.interviewcodi.backend.practice.domain.AiRequestStatus;
 import io.interviewcodi.backend.practice.domain.DiscardReason;
 import io.interviewcodi.backend.practice.dto.AiRequestResponse;
 import io.interviewcodi.backend.practice.dto.CreateResumeRequest;
@@ -87,6 +88,25 @@ public class ResumeService {
     @Transactional(readOnly = true)
     public ResumeResponse get(long userId, long resumeId) {
         return read(userId, resumeId);
+    }
+
+    /**
+     * 분석을 다시 요청한다. 가장 최근 분석이 실패했을 때만 새로 만들고, 처리 중이거나 성공했으면 그대로 둔다.
+     * 이력서 행을 잠가 같은 재요청이 동시에 와도 하나만 만들고, 부분 유일 인덱스가 마지막으로 막는다.
+     */
+    @Transactional
+    public CreateResult requestAnalysis(long userId, long resumeId) {
+        if (!resumeRepository.lockForOwner(resumeId, userId)) {
+            throw new BusinessException(ErrorCode.RESUME_NOT_FOUND);
+        }
+        boolean failed = aiRequestRepository.findLatestResumeAnalysis(resumeId)
+                .map(latest -> latest.status() == AiRequestStatus.FAILED)
+                .orElse(true);
+        if (!failed) {
+            return new CreateResult(read(userId, resumeId), false);
+        }
+        aiRequestRepository.insertResumeAnalysisPending(resumeId);
+        return new CreateResult(read(userId, resumeId), true);
     }
 
     /**

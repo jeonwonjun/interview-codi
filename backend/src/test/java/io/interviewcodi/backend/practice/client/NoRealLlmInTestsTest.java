@@ -26,6 +26,7 @@ class NoRealLlmInTestsTest {
     void usesFakeGenerators() {
         assertThat(context.getBean(FeedbackGenerator.class)).isInstanceOf(FakeFeedbackGenerator.class);
         assertThat(context.getBean(FollowUpQuestionGenerator.class)).isInstanceOf(FakeFollowUpQuestionGenerator.class);
+        assertThat(context.getBean(ResumeAnalyzer.class)).isInstanceOf(FakeResumeAnalyzer.class);
         assertThat(context.getBeanNamesForType(StructuredLlmClient.class)).isEmpty();
         assertThat(context.getBean(SpeechToTextClient.class)).isInstanceOf(FakeSpeechToTextClient.class);
     }
