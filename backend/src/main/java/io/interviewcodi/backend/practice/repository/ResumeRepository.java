@@ -135,6 +135,83 @@ public class ResumeRepository {
                 .single();
     }
 
+    /**
+     * 이력서 연습의 시작·진행·결과 반영이 연습 행 다음에 이력서 행을 공유 잠금으로 잡는다. 삭제({@code FOR UPDATE})와는
+     * 한 줄로 서고, 같은 이력서의 다른 연습끼리는 서로 막지 않는다.
+     *
+     * @return 삭제됐는지
+     */
+    public boolean lockSharedReturningDeleted(long resumeId) {
+        return jdbcClient.sql("select deleted_at is not null from resumes where id = :resumeId for share")
+                .param("resumeId", resumeId)
+                .query(Boolean.class)
+                .single();
+    }
+
+    /** 연습을 시작할 때 본인의 삭제되지 않은 이력서를 공유 잠금으로 잡는다. 시작과 삭제가 한 줄로 선다. */
+    public boolean lockSharedForOwner(long resumeId, long userId) {
+        return jdbcClient.sql("""
+                        select id
+                        from resumes
+                        where id = :resumeId and user_id = :userId and deleted_at is null
+                        for share
+                        """)
+                .param("resumeId", resumeId)
+                .param("userId", userId)
+                .query(Long.class)
+                .optional()
+                .isPresent();
+    }
+
+    /** 성공한 분석이 찾은 경험의 첫 질문. 다른 이력서의 경험이나 실패·버린 분석의 경험이면 빈 값. */
+    public Optional<ResumeQuestionRow> findFirstQuestion(long resumeId, long experienceId) {
+        return jdbcClient.sql("""
+                        select q.id, q.content, q.source_quote
+                        from resume_questions q
+                        join resume_experiences e on e.id = q.resume_experience_id
+                        join ai_requests s on s.id = e.ai_request_id
+                        where e.id = :experienceId and e.resume_id = :resumeId and e.deleted_at is null
+                          and s.status = 'SUCCEEDED' and q.deleted_at is null
+                        order by q.order_no
+                        limit 1
+                        """)
+                .param("resumeId", resumeId)
+                .param("experienceId", experienceId)
+                .query(ResumeQuestionRow.class)
+                .optional();
+    }
+
+    /** 넘기기 때 같은 경험에서 이 연습이 아직 쓰지 않은 다음 질문. */
+    public Optional<ResumeQuestionRow> findNextUnusedQuestion(long practiceId, long experienceId) {
+        return jdbcClient.sql("""
+                        select q.id, q.content, q.source_quote
+                        from resume_questions q
+                        where q.resume_experience_id = :experienceId and q.deleted_at is null
+                          and not exists (select 1 from questions used
+                                          where used.practice_id = :practiceId and used.resume_question_id = q.id)
+                        order by q.order_no
+                        limit 1
+                        """)
+                .param("practiceId", practiceId)
+                .param("experienceId", experienceId)
+                .query(ResumeQuestionRow.class)
+                .optional();
+    }
+
+    /** 연습 상세에 붙이는 이력서 정보. 이력서를 지웠어도 이름은 보여 준다(본문은 보이지 않는다). */
+    public PracticeResumeRow findPracticeResume(long resumeId, long experienceId) {
+        return jdbcClient.sql("""
+                        select r.id, r.title, e.name as experience_name, r.deleted_at is not null as deleted
+                        from resumes r
+                        join resume_experiences e on e.resume_id = r.id
+                        where r.id = :resumeId and e.id = :experienceId
+                        """)
+                .param("resumeId", resumeId)
+                .param("experienceId", experienceId)
+                .query(PracticeResumeRow.class)
+                .single();
+    }
+
     public AnalysisSource findAnalysisSource(long resumeId) {
         return jdbcClient.sql("select content, deleted_at is not null as deleted from resumes where id = :resumeId")
                 .param("resumeId", resumeId)
@@ -189,5 +266,11 @@ public class ResumeRepository {
     }
 
     public record ExperienceRow(long id, int orderNo, String name, String summary) {
+    }
+
+    public record ResumeQuestionRow(long id, String content, String sourceQuote) {
+    }
+
+    public record PracticeResumeRow(long id, String title, String experienceName, boolean deleted) {
     }
 }

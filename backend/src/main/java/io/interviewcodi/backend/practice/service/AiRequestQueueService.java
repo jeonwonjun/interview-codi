@@ -101,6 +101,7 @@ public class AiRequestQueueService {
      * 생성한 피드백을 반영한다. 그 사이 결과가 무의미해졌으면 버리고 사유를 남긴다.
      * <ul>
      * <li>연습이 삭제됨 → PRACTICE_DELETED</li>
+     * <li>이력서 연습의 이력서가 삭제됨 → RESUME_DELETED</li>
      * <li>근거 버전이 교정되어 현재 버전이 아님 → SUPERSEDED</li>
      * <li>연습을 마친 것은 막지 않는다. 마치기 전에 접수한 피드백은 기록에 저장한다.</li>
      * </ul>
@@ -109,12 +110,13 @@ public class AiRequestQueueService {
      */
     @Transactional
     public Outcome applyFeedback(ClaimedRequest request, GeneratedFeedback feedback) {
-        LockedPractice practice = practiceRepository.lockById(request.practiceId()).orElseThrow();
+        PracticeForApply practice = lockPractice(request);
         if (!aiRequestRepository.lockIfStillLeased(request.id(), request.leaseToken())) {
             return Outcome.LEASE_LOST;
         }
-        if (practice.deleted()) {
-            aiRequestRepository.markDiscarded(request.id(), DiscardReason.PRACTICE_DELETED);
+        DiscardReason removed = practice.removedReason();
+        if (removed != null) {
+            aiRequestRepository.markDiscarded(request.id(), removed);
             return Outcome.DISCARDED;
         }
         if (!answerRepository.isCurrentRevision(request.answerRevisionId())) {
@@ -138,6 +140,7 @@ public class AiRequestQueueService {
      * 생성한 꼬리질문을 연습의 다음 질문으로 넣는다. 그 사이 결과가 무의미해졌으면 버리고 사유를 남긴다.
      * <ul>
      * <li>연습이 삭제됨 → PRACTICE_DELETED</li>
+     * <li>이력서 연습의 이력서가 삭제됨 → RESUME_DELETED</li>
      * <li>연습을 마침 → PRACTICE_COMPLETED (피드백과 달리 마친 연습에 새 질문을 넣지 않는다)</li>
      * <li>근거 버전이 교정되어 현재 버전이 아님 → SUPERSEDED (교정한 내용으로 다시 요청해야 한다)</li>
      * <li>근거 질문이 더 이상 현재 질문이 아님(넘기기·다른 꼬리질문) → QUESTION_CHANGED</li>
@@ -145,7 +148,7 @@ public class AiRequestQueueService {
      */
     @Transactional
     public Outcome applyFollowUp(ClaimedRequest request, GeneratedQuestion question) {
-        LockedPractice practice = practiceRepository.lockById(request.practiceId()).orElseThrow();
+        PracticeForApply practice = lockPractice(request);
         if (!aiRequestRepository.lockIfStillLeased(request.id(), request.leaseToken())) {
             return Outcome.LEASE_LOST;
         }
@@ -160,9 +163,9 @@ public class AiRequestQueueService {
         return Outcome.SUCCEEDED;
     }
 
-    private DiscardReason followUpDiscardReason(LockedPractice practice, ClaimedRequest request) {
-        if (practice.deleted()) {
-            return DiscardReason.PRACTICE_DELETED;
+    private DiscardReason followUpDiscardReason(PracticeForApply practice, ClaimedRequest request) {
+        if (practice.removedReason() != null) {
+            return practice.removedReason();
         }
         if (practice.status() != PracticeStatus.IN_PROGRESS) {
             return DiscardReason.PRACTICE_COMPLETED;
@@ -188,6 +191,7 @@ public class AiRequestQueueService {
      * 그래서 "인식은 됐는데 피드백 요청이 없는" 상태가 생기지 않는다.
      * <ul>
      * <li>연습이 삭제됨 → PRACTICE_DELETED</li>
+     * <li>이력서 연습의 이력서가 삭제됨 → RESUME_DELETED</li>
      * <li>연습을 마친 것·질문을 넘긴 것은 막지 않는다. 텍스트 답변처럼, 제출한 답변은 기록에 남기고 피드백한다.</li>
      * </ul>
      *
@@ -195,12 +199,13 @@ public class AiRequestQueueService {
      */
     @Transactional
     public Outcome applyTranscription(ClaimedRequest request, String text) {
-        LockedPractice practice = practiceRepository.lockById(request.practiceId()).orElseThrow();
+        PracticeForApply practice = lockPractice(request);
         if (!aiRequestRepository.lockIfStillLeased(request.id(), request.leaseToken())) {
             return Outcome.LEASE_LOST;
         }
-        if (practice.deleted()) {
-            aiRequestRepository.markDiscarded(request.id(), DiscardReason.PRACTICE_DELETED);
+        DiscardReason removed = practice.removedReason();
+        if (removed != null) {
+            aiRequestRepository.markDiscarded(request.id(), removed);
             return Outcome.DISCARDED;
         }
         long answerId = recordingRepository.findTranscribeSource(request.recordingId()).answerId();
@@ -276,6 +281,28 @@ public class AiRequestQueueService {
         Duration delay = BASE_RETRY_DELAY.multipliedBy(1L << (request.attemptCount() - 1));
         aiRequestRepository.retryLater(request.id(), delay, errorType);
         return Outcome.RETRY_SCHEDULED;
+    }
+
+    /**
+     * 연습 행을 잠그고, 이력서 연습이면 이력서 행을 공유 잠금으로 잡는다(잠금 순서: practices → resumes → ai_requests).
+     * 이력서 삭제는 같은 행을 {@code FOR UPDATE}로 잠그므로, 삭제가 커밋된 뒤에는 결과를 반영하지 않는다.
+     */
+    private PracticeForApply lockPractice(ClaimedRequest request) {
+        LockedPractice practice = practiceRepository.lockById(request.practiceId()).orElseThrow();
+        boolean resumeDeleted = practice.resumeId() != null
+                && resumeRepository.lockSharedReturningDeleted(practice.resumeId());
+        return new PracticeForApply(practice.status(), practice.deleted(), resumeDeleted);
+    }
+
+    private record PracticeForApply(PracticeStatus status, boolean deleted, boolean resumeDeleted) {
+
+        /** 결과를 반영할 곳이 사라졌으면 그 사유. 연습 삭제를 먼저 본다. */
+        DiscardReason removedReason() {
+            if (deleted) {
+                return DiscardReason.PRACTICE_DELETED;
+            }
+            return resumeDeleted ? DiscardReason.RESUME_DELETED : null;
+        }
     }
 
     /** 결과 반영과 같은 순서로, 요청 행보다 먼저 요청의 주인(연습 또는 이력서) 행을 잠근다. */

@@ -9,8 +9,10 @@ import io.interviewcodi.backend.practice.domain.PracticeStatus;
 import io.interviewcodi.backend.practice.domain.StartMode;
 import io.interviewcodi.backend.practice.dto.AiRequestResponse;
 import io.interviewcodi.backend.practice.dto.AnswerAttemptResponse;
+import io.interviewcodi.backend.practice.dto.CreatePracticeRequest;
 import io.interviewcodi.backend.practice.dto.PracticeListResponse;
 import io.interviewcodi.backend.practice.dto.PracticeResponse;
+import io.interviewcodi.backend.practice.dto.PracticeResumeResponse;
 import io.interviewcodi.backend.practice.dto.PracticeSummaryResponse;
 import io.interviewcodi.backend.practice.dto.QuestionResponse;
 import io.interviewcodi.backend.practice.repository.AiRequestRepository;
@@ -18,6 +20,10 @@ import io.interviewcodi.backend.practice.repository.PracticeRepository;
 import io.interviewcodi.backend.practice.repository.PracticeRepository.PracticeRow;
 import io.interviewcodi.backend.practice.repository.QuestionRepository;
 import io.interviewcodi.backend.practice.repository.QuestionRepository.QuestionRow;
+import io.interviewcodi.backend.practice.repository.ResumeRepository;
+import io.interviewcodi.backend.practice.repository.ResumeRepository.PracticeResumeRow;
+import io.interviewcodi.backend.practice.repository.ResumeRepository.ResumeQuestionRow;
+import io.interviewcodi.backend.practice.service.PracticeLocker.ProgressLock;
 import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Service;
@@ -32,24 +38,56 @@ public class PracticeService {
     private final PracticeRepository practiceRepository;
     private final QuestionRepository questionRepository;
     private final AiRequestRepository aiRequestRepository;
+    private final ResumeRepository resumeRepository;
+    private final PracticeLocker practiceLocker;
     private final AnswerAttemptReader answerAttemptReader;
 
     PracticeService(PracticeRepository practiceRepository, QuestionRepository questionRepository,
-                    AiRequestRepository aiRequestRepository, AnswerAttemptReader answerAttemptReader) {
+                    AiRequestRepository aiRequestRepository, ResumeRepository resumeRepository,
+                    PracticeLocker practiceLocker, AnswerAttemptReader answerAttemptReader) {
+        this.practiceLocker = practiceLocker;
+        this.resumeRepository = resumeRepository;
         this.practiceRepository = practiceRepository;
         this.questionRepository = questionRepository;
         this.aiRequestRepository = aiRequestRepository;
         this.answerAttemptReader = answerAttemptReader;
     }
 
-    /** 연습과 첫 고정 질문을 함께 저장한다. 질문 없는 연습이 생기지 않는다. */
+    /**
+     * 연습과 첫 질문을 함께 저장한다. 질문 없는 연습이 생기지 않는다.
+     * <ul>
+     * <li>{@code EXPERIENCE}: 첫 고정 질문</li>
+     * <li>{@code RESUME}: 고른 경험의 1번 이력서 질문. 인용문을 질문에 복사한다.</li>
+     * </ul>
+     */
     @Transactional
-    public long create(long userId, String startMode) {
-        if (!StartMode.EXPERIENCE.name().equals(startMode)) {
-            throw new BusinessException(ErrorCode.UNSUPPORTED_START_MODE);
+    public long create(long userId, CreatePracticeRequest request) {
+        if (StartMode.EXPERIENCE.name().equals(request.startMode())) {
+            long practiceId = practiceRepository.insert(userId, StartMode.EXPERIENCE);
+            questionRepository.insertPreset(practiceId, 1, ExperienceQuestion.first());
+            return practiceId;
         }
-        long practiceId = practiceRepository.insert(userId, StartMode.EXPERIENCE);
-        questionRepository.insertPreset(practiceId, 1, ExperienceQuestion.first());
+        if (StartMode.RESUME.name().equals(request.startMode())) {
+            return createFromResume(userId, request.resumeId(), request.experienceId());
+        }
+        throw new BusinessException(ErrorCode.UNSUPPORTED_START_MODE);
+    }
+
+    /**
+     * 이력서 행을 공유 잠금으로 잡고 삭제되지 않았는지 확인한 뒤 만든다. 이력서 삭제({@code FOR UPDATE})와 한 줄로 서므로,
+     * 삭제가 커밋된 뒤에는 그 이력서로 연습을 시작하지 않는다.
+     */
+    private long createFromResume(long userId, Long resumeId, Long experienceId) {
+        if (resumeId == null || experienceId == null) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST);
+        }
+        if (!resumeRepository.lockSharedForOwner(resumeId, userId)) {
+            throw new BusinessException(ErrorCode.RESUME_NOT_FOUND);
+        }
+        ResumeQuestionRow first = resumeRepository.findFirstQuestion(resumeId, experienceId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESUME_EXPERIENCE_NOT_FOUND));
+        long practiceId = practiceRepository.insertResume(userId, resumeId, experienceId);
+        questionRepository.insertResume(practiceId, 1, first.id(), first.content(), first.sourceQuote());
         return practiceId;
     }
 
@@ -59,7 +97,7 @@ public class PracticeService {
                 .map(row -> new PracticeSummaryResponse(row.id(), row.startMode().name(), row.status().name(),
                         row.createdAt(), row.completedAt(), row.questionCount(), row.answerCount(),
                         row.lastAnsweredAt(),
-                        row.status() == PracticeStatus.IN_PROGRESS))
+                        row.status() == PracticeStatus.IN_PROGRESS && !row.resumeDeleted()))
                 .toList();
         return new PracticeListResponse(items);
     }
@@ -75,30 +113,50 @@ public class PracticeService {
         long currentQuestionId = questions.getLast().id();
         List<QuestionResponse> questionResponses = questions.stream()
                 .map(question -> new QuestionResponse(question.id(), question.orderNo(), question.content(),
-                        question.sourceKind().name(), question.skipped(), question.id() == currentQuestionId,
+                        question.sourceKind().name(), question.sourceQuote(), question.skipped(),
+                        question.id() == currentQuestionId,
                         attemptsByQuestion.getOrDefault(question.id(), List.of())))
                 .toList();
 
-        boolean canProceed = practice.status() == PracticeStatus.IN_PROGRESS;
+        PracticeResumeResponse resume = practice.resumeId() == null ? null
+                : toResponse(resumeRepository.findPracticeResume(practice.resumeId(), practice.resumeExperienceId()));
+        String readOnlyReason = readOnlyReason(practice.status(), resume);
         return new PracticeResponse(practice.id(), practice.startMode().name(), practice.status().name(),
-                practice.createdAt(), practice.completedAt(), canProceed,
-                canProceed ? null : practice.status().name(), questionResponses,
+                practice.createdAt(), practice.completedAt(), readOnlyReason == null, readOnlyReason, resume,
+                questionResponses,
                 aiRequestRepository.findActiveFollowUp(practiceId)
                         .map(request -> new AiRequestResponse(request.id(), request.status().name()))
                         .orElse(null));
     }
 
+    /** 마친 연습은 {@code COMPLETED}, 이력서를 지운 연습은 {@code RESUME_DELETED}. 둘 다면 마친 쪽을 먼저 알린다. */
+    private static String readOnlyReason(PracticeStatus status, PracticeResumeResponse resume) {
+        if (status != PracticeStatus.IN_PROGRESS) {
+            return status.name();
+        }
+        if (resume != null && resume.deleted()) {
+            return "RESUME_DELETED";
+        }
+        return null;
+    }
+
+    private static PracticeResumeResponse toResponse(PracticeResumeRow row) {
+        return new PracticeResumeResponse(row.id(), row.title(), row.experienceName(), row.deleted());
+    }
+
     /**
      * 연습을 마친다. 이미 마쳤으면 완료 시각을 바꾸지 않는다.
      * 꼬리질문 요청은 버리고, 피드백 요청은 그대로 두어 완료 후에도 결과를 저장한다.
+     * 이력서를 지운 연습은 기록 보기·삭제만 되므로 마치지 않는다({@code RESUME_DELETED}).
      */
     @Transactional
     public void complete(long userId, long practiceId) {
-        PracticeStatus status = practiceRepository.lockForOwner(practiceId, userId)
+        ProgressLock lock = practiceLocker.lockForOwner(practiceId, userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.PRACTICE_NOT_FOUND));
-        if (status == PracticeStatus.COMPLETED) {
+        if (lock.status() == PracticeStatus.COMPLETED) {
             return;
         }
+        lock.requireProceedable();
         practiceRepository.complete(practiceId);
         aiRequestRepository.discardPending(practiceId, AiRequestKind.FOLLOW_UP_QUESTION,
                 DiscardReason.PRACTICE_COMPLETED);

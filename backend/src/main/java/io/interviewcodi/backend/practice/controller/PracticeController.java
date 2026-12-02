@@ -27,7 +27,7 @@ class PracticeController {
 
     @PostMapping
     ResponseEntity<PracticeResponse> create(LoginUser loginUser, @RequestBody CreatePracticeRequest request) {
-        long practiceId = practiceService.create(loginUser.userId(), request.startMode());
+        long practiceId = practiceService.create(loginUser.userId(), request);
         return ResponseEntity.created(URI.create("/api/practices/" + practiceId))
                 .body(practiceService.get(loginUser.userId(), practiceId));
     }

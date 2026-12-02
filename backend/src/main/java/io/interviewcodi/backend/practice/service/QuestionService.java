@@ -6,35 +6,39 @@ import io.interviewcodi.backend.practice.domain.AiRequestKind;
 import io.interviewcodi.backend.practice.domain.AiRequestStatus;
 import io.interviewcodi.backend.practice.domain.DiscardReason;
 import io.interviewcodi.backend.practice.domain.ExperienceQuestion;
-import io.interviewcodi.backend.practice.domain.PracticeStatus;
 import io.interviewcodi.backend.practice.domain.QuestionSourceKind;
 import io.interviewcodi.backend.practice.dto.AiRequestResponse;
 import io.interviewcodi.backend.practice.dto.QuestionResponse;
 import io.interviewcodi.backend.practice.repository.AiRequestRepository;
 import io.interviewcodi.backend.practice.repository.AnswerRepository;
-import io.interviewcodi.backend.practice.repository.PracticeRepository;
 import io.interviewcodi.backend.practice.repository.QuestionRepository;
 import io.interviewcodi.backend.practice.repository.QuestionRepository.CurrentQuestion;
+import io.interviewcodi.backend.practice.repository.ResumeRepository;
+import io.interviewcodi.backend.practice.repository.ResumeRepository.ResumeQuestionRow;
+import io.interviewcodi.backend.practice.service.PracticeLocker.ProgressLock;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 다음 질문으로 넘어가는 두 가지 방법: 실제 답변에 근거한 꼬리질문(AI, 비동기)과 질문 넘기기(고정 질문, 즉시).
+ * 다음 질문으로 넘어가는 두 가지 방법: 실제 답변에 근거한 꼬리질문(AI, 비동기)과 질문 넘기기(준비한 질문, 즉시).
  * 둘 다 연습 행을 먼저 잠가, 꼬리질문 결과 반영(워커)과 한 줄로 선다.
  */
 @Service
 public class QuestionService {
 
-    private final PracticeRepository practiceRepository;
+    private final PracticeLocker practiceLocker;
     private final QuestionRepository questionRepository;
     private final AnswerRepository answerRepository;
     private final AiRequestRepository aiRequestRepository;
+    private final ResumeRepository resumeRepository;
 
-    QuestionService(PracticeRepository practiceRepository, QuestionRepository questionRepository,
-                    AnswerRepository answerRepository, AiRequestRepository aiRequestRepository) {
-        this.practiceRepository = practiceRepository;
+    QuestionService(PracticeLocker practiceLocker, QuestionRepository questionRepository,
+                    AnswerRepository answerRepository, AiRequestRepository aiRequestRepository,
+                    ResumeRepository resumeRepository) {
+        this.practiceLocker = practiceLocker;
+        this.resumeRepository = resumeRepository;
         this.questionRepository = questionRepository;
         this.answerRepository = answerRepository;
         this.aiRequestRepository = aiRequestRepository;
@@ -55,7 +59,7 @@ public class QuestionService {
         if (ownerPracticeId != practiceId) {
             throw new BusinessException(ErrorCode.ANSWER_REVISION_NOT_FOUND);
         }
-        lockInProgress(userId, practiceId, ErrorCode.PRACTICE_NOT_FOUND);
+        lockForProgress(userId, practiceId, ErrorCode.PRACTICE_NOT_FOUND);
         if (!answerRepository.isCurrentRevision(answerRevisionId)) {
             throw new BusinessException(ErrorCode.NOT_LATEST_REVISION);
         }
@@ -74,17 +78,29 @@ public class QuestionService {
     }
 
     /**
-     * 현재 질문을 넘기고 아직 쓰지 않은 고정 질문을 다음 질문으로 낸다. 답하지 않은 질문만 '넘긴 질문'으로 표시한다.
+     * 현재 질문을 넘기고 다음 질문을 낸다. 답하지 않은 질문만 '넘긴 질문'으로 표시한다.
+     * <ol>
+     * <li>이력서 연습: 같은 경험에서 이 연습이 아직 쓰지 않은 이력서 질문(인용문 복사)</li>
+     * <li>아직 쓰지 않은 고정 질문</li>
+     * <li>둘 다 없으면 {@code NO_MORE_QUESTIONS}</li>
+     * </ol>
      * 이 질문을 근거로 대기 중인 꼬리질문 요청은 버린다(처리 중이면 워커가 반영할 때 버린다).
      */
     @Transactional
     public QuestionResponse skip(long userId, long questionId) {
         long practiceId = questionRepository.findPracticeIdForOwner(questionId, userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.QUESTION_NOT_FOUND));
-        lockInProgress(userId, practiceId, ErrorCode.QUESTION_NOT_FOUND);
+        ProgressLock lock = lockForProgress(userId, practiceId, ErrorCode.QUESTION_NOT_FOUND);
         requireCurrentQuestion(practiceId, questionId);
-        ExperienceQuestion next = ExperienceQuestion.nextUnused(questionRepository.findUsedPresetKeys(practiceId))
-                .orElseThrow(() -> new BusinessException(ErrorCode.NO_MORE_QUESTIONS));
+        Optional<ResumeQuestionRow> nextResume = lock.resumeExperienceId() == null
+                ? Optional.empty()
+                : resumeRepository.findNextUnusedQuestion(practiceId, lock.resumeExperienceId());
+        Optional<ExperienceQuestion> nextPreset = nextResume.isPresent()
+                ? Optional.empty()
+                : ExperienceQuestion.nextUnused(questionRepository.findUsedPresetKeys(practiceId));
+        if (nextResume.isEmpty() && nextPreset.isEmpty()) {
+            throw new BusinessException(ErrorCode.NO_MORE_QUESTIONS);
+        }
 
         if (!questionRepository.hasAnswers(questionId)) {
             questionRepository.markSkipped(questionId);
@@ -92,17 +108,24 @@ public class QuestionService {
         aiRequestRepository.discardPending(practiceId, AiRequestKind.FOLLOW_UP_QUESTION,
                 DiscardReason.QUESTION_CHANGED);
         int orderNo = questionRepository.nextOrderNo(practiceId);
+        if (nextResume.isPresent()) {
+            ResumeQuestionRow next = nextResume.get();
+            long nextId = questionRepository.insertResume(practiceId, orderNo, next.id(), next.content(),
+                    next.sourceQuote());
+            return new QuestionResponse(nextId, orderNo, next.content(), QuestionSourceKind.RESUME.name(),
+                    next.sourceQuote(), false, true, List.of());
+        }
+        ExperienceQuestion next = nextPreset.get();
         long nextId = questionRepository.insertPreset(practiceId, orderNo, next);
         return new QuestionResponse(nextId, orderNo, next.content(), QuestionSourceKind.EXPERIENCE_PRESET.name(),
-                false, true, List.of());
+                null, false, true, List.of());
     }
 
-    private void lockInProgress(long userId, long practiceId, ErrorCode notFound) {
-        PracticeStatus status = practiceRepository.lockForOwner(practiceId, userId)
+    private ProgressLock lockForProgress(long userId, long practiceId, ErrorCode notFound) {
+        ProgressLock lock = practiceLocker.lockForOwner(practiceId, userId)
                 .orElseThrow(() -> new BusinessException(notFound));
-        if (status != PracticeStatus.IN_PROGRESS) {
-            throw new BusinessException(ErrorCode.PRACTICE_COMPLETED);
-        }
+        lock.requireProceedable();
+        return lock;
     }
 
     private void requireCurrentQuestion(long practiceId, long questionId) {

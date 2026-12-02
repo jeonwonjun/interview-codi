@@ -85,6 +85,19 @@ public class AiRequestRepository {
                 .update();
     }
 
+    /** 이력서를 지울 때, 그 이력서로 한 연습들의 아직 꺼내지 않은 요청을 버린다. 처리 중인 요청은 워커가 반영할 때 버린다. */
+    public int discardPendingForResumePractices(long resumeId, DiscardReason reason) {
+        return jdbcClient.sql("""
+                        update ai_requests
+                        set status = 'DISCARDED', discard_reason = :reason, finished_at = now(), updated_at = now()
+                        where status = 'PENDING'
+                          and practice_id in (select id from practices where resume_id = :resumeId)
+                        """)
+                .param("resumeId", resumeId)
+                .param("reason", reason.name())
+                .update();
+    }
+
     /** 녹음별 가장 최근 인식 요청. */
     public List<TranscribeRow> findLatestTranscribeRequests(long practiceId) {
         return jdbcClient.sql("""
