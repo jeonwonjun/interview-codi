@@ -62,8 +62,8 @@ class ResumeAnalysisAiEval {
             "gpt-6.2-sol", new double[] {2.00, 10.00},
             "gemini-3.8-flash", new double[] {1.50, 7.50},
             "gemini-3.1-flash-lite", new double[] {0.25, 1.50});
-    /** 계획용 상한. 지시문 약 1,000토큰 + 1만 자 이력서. 실제 평가 이력서는 이보다 짧다. */
-    private static final long MAX_INPUT_TOKENS = 5_000;
+    /** 계획용 입력 상한 = 이력서 글자 수 + 지시문 몫. 한국어는 글자당 1토큰보다 적게 들어 넉넉한 값이다. */
+    private static final long PROMPT_TOKENS = 1_500;
     /** {@link LlmResumeAnalyzer}의 출력 상한과 같다. */
     private static final long MAX_OUTPUT_TOKENS = 8_192;
     private static final long SERVICE_TIMEOUT_MILLIS = 30_000;
@@ -80,6 +80,9 @@ class ResumeAnalysisAiEval {
     /** 같은 이력서를 몇 번 돌릴지. 지연 분포를 보려면 여러 번 돌린다. */
     private static final int REPEAT = Integer.parseInt(System.getProperty("eval.repeat", "1"));
     private static final int LIMIT = Integer.parseInt(System.getProperty("eval.limit", "0"));
+    /** 이 ID의 이력서만 돌린다(쉼표로 여러 개). 비우면 모두. */
+    private static final List<String> IDS = Arrays.stream(System.getProperty("eval.ids", "").split(","))
+            .map(String::strip).filter(id -> !id.isEmpty()).toList();
     private static final long TIMEOUT_SECONDS = Long.parseLong(System.getProperty("eval.timeoutSeconds", "120"));
 
     record EvalResume(String id, String note, int expectedExperiences, boolean unclearRole, String content) {
@@ -93,12 +96,12 @@ class ResumeAnalysisAiEval {
     void evaluate() throws Exception {
         List<EvalResume> resumes = loadResumes();
         int requests = MODELS.size() * resumes.size() * REPEAT;
-        double maxCost = MODELS.stream().mapToDouble(model ->
-                cost(model, MAX_INPUT_TOKENS, MAX_OUTPUT_TOKENS) * resumes.size() * REPEAT).sum();
+        double maxCost = MODELS.stream().mapToDouble(model -> resumes.stream().mapToDouble(resume ->
+                cost(model, maxInputTokens(resume), MAX_OUTPUT_TOKENS)).sum() * REPEAT).sum();
         System.out.printf("[계획] 모델 %s, 이력서 %d개 × %d회, 요청 %d건, 생각 깊이 %s, 요청 간격 %dms, 제한 시간 %ds%n",
                 MODELS, resumes.size(), REPEAT, requests, THINKING, DELAY_MILLIS, TIMEOUT_SECONDS);
-        System.out.printf("[계획] 유료 등급 기준 최대 비용(입력 %,d토큰·출력 상한 %,d토큰 가정, 503·429 재시도 제외) $%.4f%n",
-                MAX_INPUT_TOKENS, MAX_OUTPUT_TOKENS, maxCost);
+        System.out.printf("[계획] 유료 등급 기준 최대 비용(입력 이력서 글자 수+%,d토큰·출력 상한 %,d토큰 가정, 503·429 재시도 제외) $%.4f%n",
+                PROMPT_TOKENS, MAX_OUTPUT_TOKENS, maxCost);
         if (!EXECUTE) {
             System.out.println("[계획] 실제 호출하려면 -Deval.execute=true 를 붙여 다시 실행한다.");
             return;
@@ -107,7 +110,8 @@ class ResumeAnalysisAiEval {
         Files.createDirectories(dir);
         for (String model : MODELS) {
             String report = evaluateModel(model, resumes);
-            Path out = dir.resolve(model + "-" + THINKING + "-" + LlmResumeAnalyzer.PROMPT + ".md");
+            Path out = dir.resolve(model + "-" + THINKING + "-" + LlmResumeAnalyzer.PROMPT
+                    + (IDS.isEmpty() ? "" : "-" + String.join("+", IDS)) + ".md");
             Files.writeString(out, report);
             System.out.println(report);
             System.out.println("[보고서] " + out.toAbsolutePath());
@@ -287,6 +291,10 @@ class ResumeAnalysisAiEval {
         return sorted.get((int) Math.min(sorted.size() - 1, Math.ceil(p * sorted.size()) - 1));
     }
 
+    private static long maxInputTokens(EvalResume resume) {
+        return resume.content().codePointCount(0, resume.content().length()) + PROMPT_TOKENS;
+    }
+
     private static double cost(String model, long inputTokens, long outputTokens) {
         double[] price = PRICES.getOrDefault(model, new double[] {0, 0});
         return (inputTokens * price[0] + outputTokens * price[1]) / 1_000_000;
@@ -296,7 +304,8 @@ class ResumeAnalysisAiEval {
         try (InputStream in = ResumeAnalysisAiEval.class.getResourceAsStream("/eval/resume-analysis-v1.json")) {
             EvalResume[] resumes = JsonMapper.builder().build().readValue(in, EvalResume[].class);
             assertThat(resumes).isNotEmpty();
-            List<EvalResume> all = List.of(resumes);
+            List<EvalResume> all = Arrays.stream(resumes)
+                    .filter(resume -> IDS.isEmpty() || IDS.contains(resume.id())).toList();
             return LIMIT > 0 ? all.subList(0, Math.min(LIMIT, all.size())) : all;
         }
     }

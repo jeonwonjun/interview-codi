@@ -96,6 +96,7 @@ tasks.register('sttEval', Test) {
 // 이력서 분석(경험·질문 찾기) 평가. 평가 이력서는 가상 이력서다(src/test/resources/eval/resume-analysis-v1.json).
 // ./gradlew resumeEval -Deval.models=gpt-6.1-terra -Deval.repeat=3                    (계획만 출력)
 // ./gradlew resumeEval -Deval.models=gpt-6.1-terra -Deval.repeat=3 -Deval.execute=true (실제 호출)
+// ./gradlew resumeEval -Deval.ids=long-resume -Deval.repeat=5                              (긴 이력서만)
 tasks.register('resumeEval', Test) {
 	description = 'Runs resume analysis evaluations tagged with "resume-eval".'
 	group = 'verification'
