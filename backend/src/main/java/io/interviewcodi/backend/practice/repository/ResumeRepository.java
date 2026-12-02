@@ -122,6 +122,53 @@ public class ResumeRepository {
                 .isPresent();
     }
 
+    /**
+     * 워커가 분석 결과를 반영하기 전에 이력서를 잠근다. 삭제와 같은 행을 잠가, 삭제가 커밋된 뒤에는 결과를 반영하지
+     * 않는다.
+     *
+     * @return 삭제됐는지
+     */
+    public boolean lockByIdReturningDeleted(long resumeId) {
+        return jdbcClient.sql("select deleted_at is not null from resumes where id = :resumeId for update")
+                .param("resumeId", resumeId)
+                .query(Boolean.class)
+                .single();
+    }
+
+    public AnalysisSource findAnalysisSource(long resumeId) {
+        return jdbcClient.sql("select content, deleted_at is not null as deleted from resumes where id = :resumeId")
+                .param("resumeId", resumeId)
+                .query(AnalysisSource.class)
+                .single();
+    }
+
+    public long insertExperience(long resumeId, long aiRequestId, int orderNo, String name, String summary) {
+        return jdbcClient.sql("""
+                        insert into resume_experiences (resume_id, ai_request_id, order_no, name, summary)
+                        values (:resumeId, :aiRequestId, :orderNo, :name, :summary)
+                        returning id
+                        """)
+                .param("resumeId", resumeId)
+                .param("aiRequestId", aiRequestId)
+                .param("orderNo", orderNo)
+                .param("name", name)
+                .param("summary", summary)
+                .query(Long.class)
+                .single();
+    }
+
+    public void insertQuestion(long experienceId, int orderNo, String content, String sourceQuote) {
+        jdbcClient.sql("""
+                        insert into resume_questions (resume_experience_id, order_no, content, source_quote)
+                        values (:experienceId, :orderNo, :content, :sourceQuote)
+                        """)
+                .param("experienceId", experienceId)
+                .param("orderNo", orderNo)
+                .param("content", content)
+                .param("sourceQuote", sourceQuote)
+                .update();
+    }
+
     public void softDelete(long resumeId) {
         jdbcClient.sql("update resumes set deleted_at = now(), updated_at = now() where id = :resumeId")
                 .param("resumeId", resumeId)
@@ -129,6 +176,9 @@ public class ResumeRepository {
     }
 
     public record ClientRequestMatch(long id, boolean deleted) {
+    }
+
+    public record AnalysisSource(String content, boolean deleted) {
     }
 
     public record ResumeRow(long id, String title, String content, OffsetDateTime createdAt) {

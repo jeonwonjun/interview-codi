@@ -5,11 +5,16 @@ import io.interviewcodi.backend.practice.client.FeedbackGenerator;
 import io.interviewcodi.backend.practice.client.FeedbackGenerator.GeneratedFeedback;
 import io.interviewcodi.backend.practice.client.FollowUpQuestionGenerator;
 import io.interviewcodi.backend.practice.client.FollowUpQuestionGenerator.GeneratedQuestion;
+import io.interviewcodi.backend.practice.client.ResumeAnalyzer;
+import io.interviewcodi.backend.practice.client.ResumeAnalyzer.GeneratedAnalysis;
+import io.interviewcodi.backend.practice.client.ResumeAnalyzer.ResumeAnalysisInput;
 import io.interviewcodi.backend.practice.client.SpeechToTextClient;
 import io.interviewcodi.backend.practice.client.SpeechToTextClient.AudioFile;
 import io.interviewcodi.backend.practice.client.SpeechToTextClient.Transcription;
 import io.interviewcodi.backend.practice.client.SpeechToTextException;
 import io.interviewcodi.backend.practice.domain.AiRequestKind;
+import io.interviewcodi.backend.practice.domain.ContactMasker;
+import io.interviewcodi.backend.practice.domain.GroundedExperience;
 import io.interviewcodi.backend.practice.domain.TranscriptionContext;
 import io.interviewcodi.backend.practice.repository.AiRequestRepository.ClaimedRequest;
 import io.interviewcodi.backend.practice.repository.RecordingRepository.TranscribeSource;
@@ -18,6 +23,7 @@ import io.interviewcodi.backend.practice.service.AiRequestQueueService.Outcome;
 import io.interviewcodi.backend.practice.storage.RecordingStorage;
 import java.io.IOException;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import org.slf4j.Logger;
@@ -37,21 +43,26 @@ public class AiRequestProcessingService {
     private static final Logger log = LoggerFactory.getLogger(AiRequestProcessingService.class);
     // 답변 버전 본문 한도(DB 제약)와 같다. 3분 녹음은 보통 1,000자 안팎이다.
     private static final int MAX_TRANSCRIPT_LENGTH = 3_000;
+    // 분석 결과의 인용문이 모두 원문과 다를 때 시도할 횟수.
+    private static final int UNGROUNDED_ATTEMPTS = 2;
 
     private final AiRequestQueueService queue;
     private final FeedbackGenerator feedbackGenerator;
     private final FollowUpQuestionGenerator followUpQuestionGenerator;
     private final SpeechToTextClient speechToTextClient;
     private final RecordingStorage recordingStorage;
+    private final ResumeAnalyzer resumeAnalyzer;
 
     AiRequestProcessingService(AiRequestQueueService queue, FeedbackGenerator feedbackGenerator,
                                FollowUpQuestionGenerator followUpQuestionGenerator,
-                               SpeechToTextClient speechToTextClient, RecordingStorage recordingStorage) {
+                               SpeechToTextClient speechToTextClient, RecordingStorage recordingStorage,
+                               ResumeAnalyzer resumeAnalyzer) {
         this.queue = queue;
         this.feedbackGenerator = feedbackGenerator;
         this.followUpQuestionGenerator = followUpQuestionGenerator;
         this.speechToTextClient = speechToTextClient;
         this.recordingStorage = recordingStorage;
+        this.resumeAnalyzer = resumeAnalyzer;
     }
 
     /**
@@ -90,12 +101,37 @@ public class AiRequestProcessingService {
         if (request.kind() == AiRequestKind.TRANSCRIBE) {
             return transcribeAndApply(request);
         }
+        if (request.kind() == AiRequestKind.RESUME_ANALYSIS) {
+            return analyzeAndApply(request);
+        }
         if (request.kind() == AiRequestKind.FEEDBACK) {
             GeneratedFeedback feedback = feedbackGenerator.generate(queue.loadFeedbackInput(request));
             return queue.applyFeedback(request, feedback);
         }
         GeneratedQuestion question = followUpQuestionGenerator.generate(queue.loadFollowUpInput(request));
         return queue.applyFollowUp(request, question);
+    }
+
+    /**
+     * 연락처를 가린 본문을 분석기에 보내고(트랜잭션 밖), 인용문을 가린 본문과 대조해 근거 있는 질문만 남긴다.
+     * <p>
+     * 분석기가 질문을 냈는데 인용문이 모두 원문과 달랐다면 한 번 더 시도한다. 그래도 같으면 경험 0개로 끝낸다.
+     * 같은 실패를 세 번 되풀이해 사용자를 오래 기다리게 하기보다 "찾지 못했어요"로 빨리 알리는 쪽을 택했다.
+     */
+    private Outcome analyzeAndApply(ClaimedRequest request) {
+        Optional<String> content = queue.loadResumeContent(request);
+        if (content.isEmpty()) {
+            // 이력서를 그사이 지웠다. AI를 부르지 않고 반영 단계에서 버린다.
+            return queue.applyResumeAnalysis(request, List.of());
+        }
+        String masked = ContactMasker.mask(content.get());
+        GeneratedAnalysis analysis = resumeAnalyzer.analyze(new ResumeAnalysisInput(masked));
+        List<GroundedExperience> experiences = ResumeAnalysisGrounding.ground(masked, analysis);
+        if (experiences.isEmpty() && ResumeAnalysisGrounding.hasAnyQuestion(analysis)
+                && request.attemptCount() < UNGROUNDED_ATTEMPTS) {
+            return queue.fail(request, "UNGROUNDED_QUOTES");
+        }
+        return queue.applyResumeAnalysis(request, experiences);
     }
 
     /**

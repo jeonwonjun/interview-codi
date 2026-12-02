@@ -6,6 +6,8 @@ import io.interviewcodi.backend.practice.client.FollowUpQuestionGenerator.Follow
 import io.interviewcodi.backend.practice.client.FollowUpQuestionGenerator.GeneratedQuestion;
 import io.interviewcodi.backend.practice.domain.AiRequestKind;
 import io.interviewcodi.backend.practice.domain.DiscardReason;
+import io.interviewcodi.backend.practice.domain.GroundedExperience;
+import io.interviewcodi.backend.practice.domain.GroundedExperience.GroundedQuestion;
 import io.interviewcodi.backend.practice.domain.PracticeStatus;
 import io.interviewcodi.backend.practice.repository.AiRequestRepository;
 import io.interviewcodi.backend.practice.repository.AiRequestRepository.ClaimedRequest;
@@ -19,8 +21,11 @@ import io.interviewcodi.backend.practice.repository.QuestionRepository;
 import io.interviewcodi.backend.practice.repository.QuestionRepository.CurrentQuestion;
 import io.interviewcodi.backend.practice.repository.RecordingRepository;
 import io.interviewcodi.backend.practice.repository.RecordingRepository.TranscribeSource;
+import io.interviewcodi.backend.practice.repository.ResumeRepository;
+import io.interviewcodi.backend.practice.repository.ResumeRepository.AnalysisSource;
 import java.time.Duration;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -30,8 +35,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * AI 요청 큐의 짧은 트랜잭션들. AI 호출은 여기서 하지 않는다({@link AiRequestProcessingService}가 트랜잭션 밖에서 한다).
  * <p>
- * 결과 반영은 사용자 요청과 같은 순서로 잠근다: 연습 행 → 요청 행. 그래서 답변 교정·연습 마치기·삭제와
- * 결과 반영이 서로를 기다릴 수는 있어도 교착하지 않는다.
+ * 결과 반영은 사용자 요청과 같은 순서로 잠근다: 연습 행 → 이력서 행 → 요청 행. 그래서 답변 교정·연습 마치기·삭제와
+ * 결과 반영이 서로를 기다릴 수는 있어도 교착하지 않는다. 이력서 분석은 연습이 없어 이력서 행부터 잠근다.
  */
 @Service
 public class AiRequestQueueService {
@@ -47,16 +52,19 @@ public class AiRequestQueueService {
     private final FeedbackRepository feedbackRepository;
     private final QuestionRepository questionRepository;
     private final RecordingRepository recordingRepository;
+    private final ResumeRepository resumeRepository;
 
     AiRequestQueueService(AiRequestRepository aiRequestRepository, PracticeRepository practiceRepository,
                           AnswerRepository answerRepository, FeedbackRepository feedbackRepository,
-                          QuestionRepository questionRepository, RecordingRepository recordingRepository) {
+                          QuestionRepository questionRepository, RecordingRepository recordingRepository,
+                          ResumeRepository resumeRepository) {
         this.aiRequestRepository = aiRequestRepository;
         this.practiceRepository = practiceRepository;
         this.answerRepository = answerRepository;
         this.feedbackRepository = feedbackRepository;
         this.questionRepository = questionRepository;
         this.recordingRepository = recordingRepository;
+        this.resumeRepository = resumeRepository;
     }
 
     /**
@@ -202,10 +210,49 @@ public class AiRequestQueueService {
         return Outcome.SUCCEEDED;
     }
 
+    /**
+     * 분석에 보낼 본문. 이력서를 그사이 지웠으면 빈 값(AI를 부르지 않고 바로 버린다).
+     */
+    @Transactional(readOnly = true)
+    public Optional<String> loadResumeContent(ClaimedRequest request) {
+        AnalysisSource source = resumeRepository.findAnalysisSource(request.resumeId());
+        return source.deleted() ? Optional.empty() : Optional.of(source.content());
+    }
+
+    /**
+     * 원문과 대조해 남긴 경험과 질문을 저장한다. 경험이 없으면 경험 0개로 성공한다(화면은 "찾지 못했어요").
+     * <ul>
+     * <li>이력서가 삭제됨 → RESUME_DELETED. 이력서 행을 잠그고 확인하므로, 삭제가 커밋된 뒤에는 반영하지 않는다.</li>
+     * </ul>
+     */
+    @Transactional
+    public Outcome applyResumeAnalysis(ClaimedRequest request, List<GroundedExperience> experiences) {
+        boolean deleted = resumeRepository.lockByIdReturningDeleted(request.resumeId());
+        if (!aiRequestRepository.lockIfStillLeased(request.id(), request.leaseToken())) {
+            return Outcome.LEASE_LOST;
+        }
+        if (deleted) {
+            aiRequestRepository.markDiscarded(request.id(), DiscardReason.RESUME_DELETED);
+            return Outcome.DISCARDED;
+        }
+        for (int i = 0; i < experiences.size(); i++) {
+            GroundedExperience experience = experiences.get(i);
+            long experienceId = resumeRepository.insertExperience(request.resumeId(), request.id(), i + 1,
+                    experience.name(), experience.summary());
+            List<GroundedQuestion> questions = experience.questions();
+            for (int j = 0; j < questions.size(); j++) {
+                resumeRepository.insertQuestion(experienceId, j + 1, questions.get(j).content(),
+                        questions.get(j).quote());
+            }
+        }
+        aiRequestRepository.markSucceeded(request.id());
+        return Outcome.SUCCEEDED;
+    }
+
     /** 다시 시도해도 결과가 같은 실패(빈 인식 결과 등). 재시도 없이 FAILED로 끝낸다. */
     @Transactional
     public Outcome failWithoutRetry(ClaimedRequest request, String errorType) {
-        practiceRepository.lockById(request.practiceId()).orElseThrow();
+        lockOwner(request);
         if (!aiRequestRepository.lockIfStillLeased(request.id(), request.leaseToken())) {
             return Outcome.LEASE_LOST;
         }
@@ -218,7 +265,7 @@ public class AiRequestQueueService {
      */
     @Transactional
     public Outcome fail(ClaimedRequest request, String errorType) {
-        practiceRepository.lockById(request.practiceId()).orElseThrow();
+        lockOwner(request);
         if (!aiRequestRepository.lockIfStillLeased(request.id(), request.leaseToken())) {
             return Outcome.LEASE_LOST;
         }
@@ -229,6 +276,15 @@ public class AiRequestQueueService {
         Duration delay = BASE_RETRY_DELAY.multipliedBy(1L << (request.attemptCount() - 1));
         aiRequestRepository.retryLater(request.id(), delay, errorType);
         return Outcome.RETRY_SCHEDULED;
+    }
+
+    /** 결과 반영과 같은 순서로, 요청 행보다 먼저 요청의 주인(연습 또는 이력서) 행을 잠근다. */
+    private void lockOwner(ClaimedRequest request) {
+        if (request.kind() == AiRequestKind.RESUME_ANALYSIS) {
+            resumeRepository.lockByIdReturningDeleted(request.resumeId());
+            return;
+        }
+        practiceRepository.lockById(request.practiceId()).orElseThrow();
     }
 
     /** @param request 처리할 요청. 꺼냈지만 처리하지 않고 끝낸 경우 null */

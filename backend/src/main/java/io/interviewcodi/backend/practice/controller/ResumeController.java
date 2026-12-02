@@ -7,6 +7,7 @@ import io.interviewcodi.backend.practice.dto.ResumeResponse;
 import io.interviewcodi.backend.practice.service.ResumeService;
 import io.interviewcodi.backend.practice.service.ResumeService.CreateResult;
 import java.net.URI;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -44,6 +45,16 @@ class ResumeController {
     @GetMapping("/{resumeId}")
     ResponseEntity<ResumeResponse> get(LoginUser loginUser, @PathVariable long resumeId) {
         return ResponseEntity.ok(resumeService.get(loginUser.userId(), resumeId));
+    }
+
+    /** 실패한 분석을 다시 요청한다. 새로 만들면 201, 처리 중이거나 이미 성공했으면 200. */
+    @PostMapping("/{resumeId}/analysis-requests")
+    ResponseEntity<ResumeResponse> requestAnalysis(LoginUser loginUser, @PathVariable long resumeId) {
+        CreateResult result = resumeService.requestAnalysis(loginUser.userId(), resumeId);
+        if (!result.created()) {
+            return ResponseEntity.ok(result.resume());
+        }
+        return ResponseEntity.status(HttpStatus.CREATED).body(result.resume());
     }
 
     @DeleteMapping("/{resumeId}")
