@@ -28,7 +28,12 @@ public enum ErrorCode {
     INVALID_RECORDING(HttpStatus.BAD_REQUEST, "녹음 파일을 읽을 수 없어요. 다시 녹음하거나 글로 답해 주세요."),
     FILE_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "파일이 너무 커요. 녹음은 3분 안으로 해 주세요."),
     RECORDING_NOT_FOUND(HttpStatus.NOT_FOUND, "녹음을 찾을 수 없습니다."),
-    TRANSCRIPTION_IN_PROGRESS(HttpStatus.CONFLICT, "음성을 글로 옮기는 중이에요. 끝난 뒤에 다시 시도해 주세요.");
+    TRANSCRIPTION_IN_PROGRESS(HttpStatus.CONFLICT, "음성을 글로 옮기는 중이에요. 끝난 뒤에 다시 시도해 주세요."),
+
+    INVALID_RESUME_TITLE(HttpStatus.BAD_REQUEST, "이력서 이름은 공백을 제외하고 1자 이상 100자 이하로 입력해 주세요."),
+    INVALID_RESUME_CONTENT(HttpStatus.BAD_REQUEST, "이력서 내용은 공백을 제외하고 1자 이상 10,000자 이하로 입력해 주세요."),
+    RESUME_NOT_FOUND(HttpStatus.NOT_FOUND, "이력서를 찾을 수 없습니다."),
+    RESUME_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "이력서는 20개까지 저장할 수 있어요. 쓰지 않는 이력서를 지운 뒤 다시 저장해 주세요.");
 
     private final HttpStatus status;
     private final String message;

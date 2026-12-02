@@ -31,6 +31,18 @@ public class UserRepository {
                 .optional();
     }
 
+    /**
+     * 사용자 행을 잠근다. {@code for no key update}는 다른 표가 이 사용자를 외래 키로 가리키며 거는
+     * {@code for key share}와 부딪히지 않아, 같은 사용자의 연습 저장 등을 막지 않는다.
+     */
+    public boolean lockForUpdate(long userId) {
+        return jdbcClient.sql("select id from users where id = :userId and deleted_at is null for no key update")
+                .param("userId", userId)
+                .query(Long.class)
+                .optional()
+                .isPresent();
+    }
+
     /** 삭제된 사용자도 포함해 찾는다. 삭제 여부 판단은 서비스가 한다. */
     public Optional<UserStatus> findStatusByKakaoUserId(long kakaoUserId) {
         return jdbcClient.sql("""
