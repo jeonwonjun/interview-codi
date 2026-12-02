@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { FileText, MessageSquareText } from 'lucide-react'
+import { useNavigate } from 'react-router'
 import { PageColumns } from '../../shared/ui/AppShell'
 import { Button } from '../../shared/ui/Button'
 import { ErrorBanner } from '../../shared/ui/ErrorBanner'
@@ -31,6 +32,7 @@ export function HomePage() {
 }
 
 function StartView({ onStarted }: { onStarted: (practiceId: number) => void }) {
+  const navigate = useNavigate()
   const [starting, setStarting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -67,16 +69,13 @@ function StartView({ onStarted }: { onStarted: (practiceId: number) => void }) {
         </section>
 
         <section className={styles.choice}>
-          <div className={styles.choiceHeader}>
-            <h2 className={styles.choiceTitle}>
-              <FileText size={20} aria-hidden="true" />
-              이력서로 맞춤 연습
-            </h2>
-            <span className={styles.badge}>준비 중</span>
-          </div>
-          <p className={styles.choiceBody}>이력서에 적은 경험을 바탕으로 질문을 만들어요.</p>
-          <Button variant="secondary" block disabled>
-            이력서 넣기
+          <h2 className={styles.choiceTitle}>
+            <FileText size={20} aria-hidden="true" />
+            이력서로 맞춤 연습
+          </h2>
+          <p className={styles.choiceBody}>이력서에 적은 경험을 바탕으로 질문을 만들어요. 질문마다 근거가 된 문장을 함께 보여 줘요.</p>
+          <Button variant="secondary" block onClick={() => navigate('/resumes')}>
+            이력서로 시작하기
           </Button>
         </section>
       </div>

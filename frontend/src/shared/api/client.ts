@@ -19,6 +19,16 @@ export type ErrorCode =
   | 'FILE_TOO_LARGE'
   | 'RECORDING_NOT_FOUND'
   | 'TRANSCRIPTION_IN_PROGRESS'
+  | 'RESUME_NOT_FOUND'
+  | 'RESUME_DELETED'
+  | 'RESUME_LIMIT_EXCEEDED'
+  | 'RESUME_EXPERIENCE_NOT_FOUND'
+  | 'INVALID_RESUME_TITLE'
+  | 'INVALID_RESUME_CONTENT'
+  | 'PDF_TOO_LARGE'
+  | 'PDF_ENCRYPTED'
+  | 'INVALID_PDF'
+  | 'PDF_NO_TEXT'
   | (string & {})
 
 export class ApiError extends Error {
@@ -50,13 +60,24 @@ export function setUnauthorizedHandler(handler: (() => void) | undefined) {
   onUnauthorized = handler
 }
 
+function contentTypeOf(body: unknown): Record<string, string> | undefined {
+  if (body === undefined || body instanceof FormData) {
+    // FormData는 브라우저가 multipart 경계를 붙인 Content-Type을 직접 정한다.
+    return undefined
+  }
+  if (body instanceof Blob) {
+    return { 'Content-Type': body.type || 'application/octet-stream' }
+  }
+  return { 'Content-Type': 'application/json' }
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  // FormData는 브라우저가 multipart 경계를 붙인 Content-Type을 직접 정한다.
-  const isForm = body instanceof FormData
+  // 파일(Blob)은 본문 그대로 보낸다. PDF 글 뽑기처럼 서버가 파일을 디스크에 쓰지 않아야 하는 경우에 쓴다.
+  const raw = body instanceof FormData || body instanceof Blob
   const response = await fetch(path, {
     method,
-    headers: body === undefined || isForm ? undefined : { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
+    headers: contentTypeOf(body),
+    body: body === undefined ? undefined : raw ? (body as BodyInit) : JSON.stringify(body),
   })
 
   if (!response.ok) {

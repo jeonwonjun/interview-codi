@@ -59,3 +59,11 @@
   font: var(--type-caption);
   color: var(--color-alert);
 }
+
+/* 한 줄 입력(TextField). 모양은 textarea와 같고 높이만 버튼(48px)에 맞춘다. */
+.input {
+  font: var(--type-body);
+  min-height: 48px;
+  padding: var(--space-md) var(--space-lg);
+  resize: none;
+}

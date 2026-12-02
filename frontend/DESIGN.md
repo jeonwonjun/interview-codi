@@ -310,6 +310,9 @@ components:
 | 상단 홈·기록 탭 | 아이콘 없이 글자만(NavTabs) |
 | 피드백 이름표 | `MessageSquare`: 기다림·실패는 빈 선, 도착하면 채움 |
 | 자료 없이 바로 연습 / 이력서로 맞춤 연습 | `MessageSquareText` / `FileText` |
+| 이력서 넣기 / PDF에서 불러오기 | `FilePlus` / `FileUp` |
+| 이 경험으로 연습 시작 | `Play` |
+| 이력서 경험 배지(연습 화면) | `FileText` |
 | 이어진 질문 배지 | `CornerDownRight` |
 | 답변 고치기 | `Pencil` |
 | 이어서 질문 받기 | `MessageCirclePlus` |
@@ -390,6 +393,7 @@ components:
 | 컴포넌트 | 변형 | 상태 |
 | --- | --- | --- |
 | Button | primary · secondary · ghost · danger / md(48px) · sm(40px) / block | 기본 · 호버 · 누름(0.98) · 포커스 링 · 비활성(투명도 0.55) · 로딩(폭 유지, 점 세 개, `aria-busy`) |
+| TextField | — | TextArea와 같다(한 줄, 높이 48px). 이력서 이름 등 |
 | TextArea | — | 기본 · 호버(`text-muted` 테두리) · 포커스(`focus` 2px 링) · 오류(`alert` 테두리 + 안내 문구) · 비활성. 아래 안내는 기본 · 알맞음(`brand-text`) |
 | Card | default(흰색) · soft(바탕색) / reveal | 둘 다 1px 테두리. 등장할 때만 움직임 |
 | Badge | primary(`brand-soft`) · neutral(`surface-subtle` + 테두리) / pop | 값이 바뀌면 톡(key와 함께) |

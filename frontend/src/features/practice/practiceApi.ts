@@ -55,7 +55,9 @@ export type Question = {
   id: number
   orderNo: number
   content: string
-  sourceKind: 'EXPERIENCE_PRESET' | 'FOLLOW_UP'
+  sourceKind: 'EXPERIENCE_PRESET' | 'FOLLOW_UP' | 'RESUME'
+  /** 이력서 질문의 근거 문장(이력서 원문 그대로). 이력서를 지워도 남는다. 다른 질문은 null. */
+  sourceQuote: string | null
   skipped: boolean
   current: boolean
   attempts: AnswerAttempt[]
@@ -68,9 +70,18 @@ export type Practice = {
   createdAt: string
   completedAt: string | null
   canProceed: boolean
-  readOnlyReason: string | null
+  readOnlyReason: 'COMPLETED' | 'RESUME_DELETED' | null
+  /** 이력서 연습이 고른 이력서와 경험. 자료 없는 연습은 null. */
+  resume: PracticeResume | null
   questions: Question[]
   followUpRequest: AiRequest | null
+}
+
+export type PracticeResume = {
+  id: number
+  title: string
+  experienceName: string
+  deleted: boolean
 }
 
 export type PracticeSummary = {
@@ -110,6 +121,8 @@ function extensionOf(mimeType: string): string {
 
 export const practiceApi = {
   create: () => api.post<Practice>('/api/practices', { startMode: 'EXPERIENCE' }),
+  createFromResume: (resumeId: number, experienceId: number) =>
+    api.post<Practice>('/api/practices', { startMode: 'RESUME', resumeId, experienceId }),
   list: () => api.get<{ items: PracticeSummary[] }>('/api/practices').then((response) => response.items),
   get: (practiceId: number) => api.get<Practice>(`/api/practices/${practiceId}`),
   complete: (practiceId: number) => api.post<Practice>(`/api/practices/${practiceId}/complete`),

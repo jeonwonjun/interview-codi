@@ -1,10 +1,12 @@
 import { FileText, LogOut } from 'lucide-react'
+import { useNavigate } from 'react-router'
 import { Button } from '../../shared/ui/Button'
 import { Card } from '../../shared/ui/Card'
 import styles from './MyPage.module.css'
 
-/** 내 정보. 앱에서는 아래 탭에 로그아웃 자리가 없어서 여기서 한다. 이력서 관리는 이력서 기능과 함께 채운다. */
+/** 내 정보. 앱에서는 아래 탭에 로그아웃 자리가 없어서 여기서 한다. 이력서는 여기서 들어가 넣고 지운다. */
 export function MyPage({ onLogout }: { onLogout: () => void }) {
+  const navigate = useNavigate()
   return (
     <div className={styles.page}>
       <h1 className={styles.title}>내 정보</h1>
@@ -13,7 +15,12 @@ export function MyPage({ onLogout }: { onLogout: () => void }) {
           <FileText size={20} aria-hidden="true" />
           내 이력서
         </h2>
-        <p className={styles.body}>이력서로 맞춤 연습은 준비 중이에요. 준비되면 여기서 넣고 지울 수 있어요.</p>
+        <p className={styles.body}>이력서를 넣고 지우거나, 이력서의 경험으로 연습을 시작해요.</p>
+        <div>
+          <Button variant="secondary" onClick={() => navigate('/resumes')}>
+            내 이력서 보기
+          </Button>
+        </div>
       </Card>
       <Card>
         <h2 className={styles.heading}>계정</h2>

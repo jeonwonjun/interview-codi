@@ -235,3 +235,21 @@ details[open] .previous {
     display: none;
   }
 }
+
+/* 이력서 질문의 근거 문장. 질문보다 약하게, 원문임을 알 수 있게 왼쪽 선으로 구분한다. */
+.quote {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin: 0;
+  padding-left: var(--space-lg);
+  border-left: 2px solid var(--color-border);
+}
+
+.quoteText {
+  font: var(--type-body);
+  color: var(--color-text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+}

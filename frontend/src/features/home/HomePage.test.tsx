@@ -11,6 +11,7 @@ const question = {
   orderNo: 1,
   content: '최근 프로젝트에서 본인이 맡은 기능 하나를 설명해 주세요.',
   sourceKind: 'EXPERIENCE_PRESET' as const,
+  sourceQuote: null,
   skipped: false,
   current: true,
   attempts: [],
@@ -25,6 +26,7 @@ function practice(id: number): Practice {
     completedAt: null,
     canProceed: true,
     readOnlyReason: null,
+    resume: null,
     questions: [question],
     followUpRequest: null,
   }

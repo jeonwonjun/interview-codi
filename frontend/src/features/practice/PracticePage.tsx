@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from 'react'
 import {
   ChevronRight,
   CornerDownRight,
+  FileText,
   Flag,
   Keyboard,
   MessageCirclePlus,
@@ -94,6 +95,8 @@ function messageOf(error: unknown): string {
       return '다른 곳에서 먼저 수정된 답변이에요. 최신 내용으로 다시 불러왔어요.'
     case 'NO_MORE_QUESTIONS':
       return '준비한 질문을 모두 연습했어요. 연습을 마치거나 지금 질문에 다시 답해 보세요.'
+    case 'RESUME_DELETED':
+      return '이력서를 지워서 이 연습은 기록만 볼 수 있어요.'
     default:
       return error.message
   }
@@ -220,6 +223,11 @@ function InProgressView({ practice, reload }: { practice: Practice; reload: () =
                 이어진 질문
               </Badge>
             )}
+            {practice.resume && (
+              <Badge tone="neutral" icon={FileText}>
+                {practice.resume.experienceName}
+              </Badge>
+            )}
             {latest && (
               <Badge key={latest.attemptNo} tone="neutral" pop>
                 {latest.attemptNo}번째 답변
@@ -236,6 +244,7 @@ function InProgressView({ practice, reload }: { practice: Practice; reload: () =
           )}
         </div>
         <h1 className={styles.question}>{current.content}</h1>
+        {current.sourceQuote && <SourceQuote quote={current.sourceQuote} />}
       </Card>
 
       {error && <ErrorBanner>{error}</ErrorBanner>}
@@ -400,6 +409,16 @@ function TranscriptionStatus({
   )
 }
 
+/** 이력서 질문의 근거 문장. 서버가 이력서 원문에서 찾은 그대로라 고치지 않고 보여 준다. */
+function SourceQuote({ quote }: { quote: string }) {
+  return (
+    <figure className={styles.quote}>
+      <figcaption className={styles.label}>이력서에서 가져온 문장</figcaption>
+      <blockquote className={styles.quoteText}>{quote}</blockquote>
+    </figure>
+  )
+}
+
 function PreviousQuestions({ questions }: { questions: Question[] }) {
   return (
     <details className={styles.previousCard}>
@@ -428,8 +447,14 @@ function RecordView({ practice }: { practice: Practice }) {
         <p className={styles.caption}>
           {formatDateTime(practice.createdAt)} 시작
           {practice.completedAt && ` · ${formatDateTime(practice.completedAt)} 마침`}
+          {practice.resume && ` · ${practice.resume.title} · ${practice.resume.experienceName}`}
         </p>
       </div>
+      {practice.readOnlyReason === 'RESUME_DELETED' && (
+        <Card tone="soft" role="status">
+          <p className={styles.observation}>이력서를 지워서 이 연습은 기록만 볼 수 있어요. 녹음 듣기와 연습 삭제는 할 수 있어요.</p>
+        </Card>
+      )}
       {practice.questions.map((question) => (
         <Card key={question.id} className={styles.questionCard}>
           <div className={styles.badgeRow}>
@@ -437,6 +462,7 @@ function RecordView({ practice }: { practice: Practice }) {
             {question.skipped && <Badge tone="neutral">넘긴 질문</Badge>}
           </div>
           <h2 className={styles.question}>{question.content}</h2>
+          {question.sourceQuote && <SourceQuote quote={question.sourceQuote} />}
           {question.attempts.map((attempt) => (
             <div key={attempt.id} className={styles.attempt}>
               <span className={styles.label}>
