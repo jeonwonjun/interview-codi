@@ -110,8 +110,11 @@ public class ResumeService {
     }
 
     /**
-     * 논리적 삭제. 아직 꺼내지 않은 분석 요청은 버리고, 처리 중인 분석은 워커가 결과를 반영할 때 버린다.
-     * 이력서 행을 잠가, 분석 결과 반영(같은 행을 잠근다)과 순서를 세운다.
+     * 논리적 삭제. 아직 꺼내지 않은 분석 요청과, 이 이력서로 한 연습들의 대기 요청을 버린다. 처리 중인 요청은 워커가
+     * 결과를 반영할 때 버린다.
+     * <p>
+     * 이력서 행을 {@code FOR UPDATE}로 잠가, 분석 결과 반영(같은 잠금)과 이력서 연습의 시작·진행·결과 반영(연습 행 다음
+     * 공유 잠금)과 순서를 세운다. 연습 행은 잠그지 않으므로 잠금 순서(practices → resumes → ai_requests)가 뒤집히지 않는다.
      */
     @Transactional
     public void delete(long userId, long resumeId) {
@@ -120,6 +123,7 @@ public class ResumeService {
         }
         resumeRepository.softDelete(resumeId);
         aiRequestRepository.discardPendingResumeAnalysis(resumeId, DiscardReason.RESUME_DELETED);
+        aiRequestRepository.discardPendingForResumePractices(resumeId, DiscardReason.RESUME_DELETED);
     }
 
     private ResumeResponse read(long userId, long resumeId) {

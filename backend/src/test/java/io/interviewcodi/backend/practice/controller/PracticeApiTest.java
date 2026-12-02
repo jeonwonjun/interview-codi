@@ -90,9 +90,9 @@ class PracticeApiTest {
     }
 
     @Test
-    @DisplayName("이력서 기반이나 알 수 없는 시작 방식은 아직 받지 않는다")
+    @DisplayName("알 수 없는 시작 방식은 받지 않는다")
     void rejectsUnsupportedStartMode() throws Exception {
-        for (String body : List.of("{\"startMode\":\"RESUME\"}", "{\"startMode\":\"NOPE\"}", "{}")) {
+        for (String body : List.of("{\"startMode\":\"NOPE\"}", "{}")) {
             mockMvc.perform(write(post("/api/practices"), me).content(body))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("UNSUPPORTED_START_MODE"));

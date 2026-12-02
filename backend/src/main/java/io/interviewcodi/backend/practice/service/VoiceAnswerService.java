@@ -5,18 +5,17 @@ import io.interviewcodi.backend.common.error.ErrorCode;
 import io.interviewcodi.backend.practice.domain.AiRequestStatus;
 import io.interviewcodi.backend.practice.domain.AudioFormat;
 import io.interviewcodi.backend.practice.domain.InputMode;
-import io.interviewcodi.backend.practice.domain.PracticeStatus;
 import io.interviewcodi.backend.practice.dto.AiRequestResponse;
 import io.interviewcodi.backend.practice.repository.AiRequestRepository;
 import io.interviewcodi.backend.practice.repository.AiRequestRepository.TranscribeRow;
 import io.interviewcodi.backend.practice.repository.AnswerRepository;
-import io.interviewcodi.backend.practice.repository.PracticeRepository;
 import io.interviewcodi.backend.practice.repository.QuestionRepository;
 import io.interviewcodi.backend.practice.repository.QuestionRepository.CurrentQuestion;
 import io.interviewcodi.backend.practice.repository.RecordingRepository;
 import io.interviewcodi.backend.practice.repository.RecordingRepository.RecordingFileRow;
 import io.interviewcodi.backend.practice.repository.RecordingRepository.RecordingOwner;
 import io.interviewcodi.backend.practice.service.AnswerService.SubmitResult;
+import io.interviewcodi.backend.practice.service.PracticeLocker.ProgressLock;
 import io.interviewcodi.backend.practice.storage.RecordingStorage;
 import java.util.Optional;
 import java.util.UUID;
@@ -42,7 +41,7 @@ public class VoiceAnswerService {
     // 브라우저는 2초 미만 녹음을 올리지 않는다. 서버는 DB 제약과 같은 범위만 확인한다.
     private static final int MAX_DURATION_MS = 300_000;
 
-    private final PracticeRepository practiceRepository;
+    private final PracticeLocker practiceLocker;
     private final QuestionRepository questionRepository;
     private final AnswerRepository answerRepository;
     private final RecordingRepository recordingRepository;
@@ -52,11 +51,11 @@ public class VoiceAnswerService {
     private final TransactionTemplate transactionTemplate;
     private final TransactionTemplate readOnlyTransaction;
 
-    VoiceAnswerService(PracticeRepository practiceRepository, QuestionRepository questionRepository,
+    VoiceAnswerService(PracticeLocker practiceLocker, QuestionRepository questionRepository,
                        AnswerRepository answerRepository, RecordingRepository recordingRepository,
                        AiRequestRepository aiRequestRepository, AnswerAttemptReader answerAttemptReader,
                        RecordingStorage recordingStorage, PlatformTransactionManager transactionManager) {
-        this.practiceRepository = practiceRepository;
+        this.practiceLocker = practiceLocker;
         this.questionRepository = questionRepository;
         this.answerRepository = answerRepository;
         this.recordingRepository = recordingRepository;
@@ -123,11 +122,9 @@ public class VoiceAnswerService {
     public TranscriptionRequestResult retryTranscription(long userId, long recordingId) {
         RecordingOwner owner = recordingRepository.findOwner(recordingId, userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RECORDING_NOT_FOUND));
-        PracticeStatus status = practiceRepository.lockForOwner(owner.practiceId(), userId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.RECORDING_NOT_FOUND));
-        if (status != PracticeStatus.IN_PROGRESS) {
-            throw new BusinessException(ErrorCode.PRACTICE_COMPLETED);
-        }
+        practiceLocker.lockForOwner(owner.practiceId(), userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RECORDING_NOT_FOUND))
+                .requireProceedable();
         Optional<TranscribeRow> latest = aiRequestRepository.findLatestTranscribeRequest(recordingId);
         if (latest.isPresent() && latest.get().status() != AiRequestStatus.FAILED
                 && latest.get().status() != AiRequestStatus.DISCARDED) {
@@ -150,16 +147,14 @@ public class VoiceAnswerService {
                                      AudioFormat format, String storageKey, long sizeBytes) {
         long practiceId = questionRepository.findPracticeIdForOwner(questionId, userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.QUESTION_NOT_FOUND));
-        PracticeStatus status = practiceRepository.lockForOwner(practiceId, userId)
+        ProgressLock lock = practiceLocker.lockForOwner(practiceId, userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.QUESTION_NOT_FOUND));
 
         Optional<Long> existingAnswerId = answerRepository.findIdByClientRequestId(questionId, clientRequestId);
         if (existingAnswerId.isPresent()) {
             return new SubmitResult(answerAttemptReader.read(practiceId, existingAnswerId.get()), false);
         }
-        if (status != PracticeStatus.IN_PROGRESS) {
-            throw new BusinessException(ErrorCode.PRACTICE_COMPLETED);
-        }
+        lock.requireProceedable();
         CurrentQuestion current = questionRepository.findCurrent(practiceId).orElseThrow();
         if (current.id() != questionId || current.skipped()) {
             throw new BusinessException(ErrorCode.NOT_CURRENT_QUESTION);

@@ -31,7 +31,10 @@ class QuestionController {
         return ResponseEntity.status(result.created() ? HttpStatus.ACCEPTED : HttpStatus.OK).body(result.request());
     }
 
-    /** 질문 넘기기. 다음 고정 질문을 201로 돌려준다. 남은 고정 질문이 없으면 409 NO_MORE_QUESTIONS. */
+    /**
+     * 질문 넘기기. 다음 질문(이력서 연습이면 같은 경험의 이력서 질문, 그다음 고정 질문)을 201로 돌려준다.
+     * 남은 질문이 없으면 409 NO_MORE_QUESTIONS.
+     */
     @PostMapping("/api/questions/{questionId}/skip")
     ResponseEntity<QuestionResponse> skip(LoginUser loginUser, @PathVariable long questionId) {
         return ResponseEntity.status(HttpStatus.CREATED).body(questionService.skip(loginUser.userId(), questionId));

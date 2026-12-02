@@ -30,6 +30,24 @@ public class QuestionRepository {
                 .single();
     }
 
+    /** 이력서 질문을 연습 질문으로 낸다. 인용문은 복사해 두어 이력서를 지운 뒤에도 기존 연습에서 보인다. */
+    public long insertResume(long practiceId, int orderNo, long resumeQuestionId, String content,
+                             String sourceQuote) {
+        return jdbcClient.sql("""
+                        insert into questions (practice_id, order_no, content, source_kind, resume_question_id,
+                                               source_quote)
+                        values (:practiceId, :orderNo, :content, 'RESUME', :resumeQuestionId, :sourceQuote)
+                        returning id
+                        """)
+                .param("practiceId", practiceId)
+                .param("orderNo", orderNo)
+                .param("content", content)
+                .param("resumeQuestionId", resumeQuestionId)
+                .param("sourceQuote", sourceQuote)
+                .query(Long.class)
+                .single();
+    }
+
     /** 본인의 삭제되지 않은 연습에 속한 질문이면 그 연습 ID. */
     public Optional<Long> findPracticeIdForOwner(long questionId, long userId) {
         return jdbcClient.sql("""
@@ -61,7 +79,7 @@ public class QuestionRepository {
 
     public List<QuestionRow> findByPractice(long practiceId) {
         return jdbcClient.sql("""
-                        select id, order_no, content, source_kind, skipped_at is not null as skipped
+                        select id, order_no, content, source_kind, source_quote, skipped_at is not null as skipped
                         from questions
                         where practice_id = :practiceId and deleted_at is null
                         order by order_no
@@ -129,6 +147,7 @@ public class QuestionRepository {
     public record CurrentQuestion(long id, boolean skipped) {
     }
 
-    public record QuestionRow(long id, int orderNo, String content, QuestionSourceKind sourceKind, boolean skipped) {
+    public record QuestionRow(long id, int orderNo, String content, QuestionSourceKind sourceKind,
+                              String sourceQuote, boolean skipped) {
     }
 }

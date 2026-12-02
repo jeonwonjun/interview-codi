@@ -5,16 +5,15 @@ import io.interviewcodi.backend.common.error.ErrorCode;
 import io.interviewcodi.backend.practice.domain.AiRequestKind;
 import io.interviewcodi.backend.practice.domain.AiRequestStatus;
 import io.interviewcodi.backend.practice.domain.InputMode;
-import io.interviewcodi.backend.practice.domain.PracticeStatus;
 import io.interviewcodi.backend.practice.dto.AiRequestResponse;
 import io.interviewcodi.backend.practice.dto.AnswerAttemptResponse;
 import io.interviewcodi.backend.practice.repository.AiRequestRepository;
 import io.interviewcodi.backend.practice.repository.AiRequestRepository.RequestRow;
 import io.interviewcodi.backend.practice.repository.AnswerRepository;
 import io.interviewcodi.backend.practice.repository.AnswerRepository.AttemptRow;
-import io.interviewcodi.backend.practice.repository.PracticeRepository;
 import io.interviewcodi.backend.practice.repository.QuestionRepository;
 import io.interviewcodi.backend.practice.repository.QuestionRepository.CurrentQuestion;
+import io.interviewcodi.backend.practice.service.PracticeLocker.ProgressLock;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
@@ -26,16 +25,16 @@ public class AnswerService {
 
     private static final int MAX_ANSWER_LENGTH = 3_000;
 
-    private final PracticeRepository practiceRepository;
+    private final PracticeLocker practiceLocker;
     private final QuestionRepository questionRepository;
     private final AnswerRepository answerRepository;
     private final AiRequestRepository aiRequestRepository;
     private final AnswerAttemptReader answerAttemptReader;
 
-    AnswerService(PracticeRepository practiceRepository, QuestionRepository questionRepository,
+    AnswerService(PracticeLocker practiceLocker, QuestionRepository questionRepository,
                   AnswerRepository answerRepository, AiRequestRepository aiRequestRepository,
                   AnswerAttemptReader answerAttemptReader) {
-        this.practiceRepository = practiceRepository;
+        this.practiceLocker = practiceLocker;
         this.questionRepository = questionRepository;
         this.answerRepository = answerRepository;
         this.aiRequestRepository = aiRequestRepository;
@@ -56,7 +55,7 @@ public class AnswerService {
         String normalized = normalize(content);
         long practiceId = questionRepository.findPracticeIdForOwner(questionId, userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.QUESTION_NOT_FOUND));
-        PracticeStatus status = practiceRepository.lockForOwner(practiceId, userId)
+        ProgressLock lock = practiceLocker.lockForOwner(practiceId, userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.QUESTION_NOT_FOUND));
 
         // 같은 제출을 다시 보낸 경우(응답을 못 받은 재전송 등): 새로 만들지 않고 처음 결과를 돌려준다.
@@ -65,9 +64,7 @@ public class AnswerService {
             return new SubmitResult(load(practiceId, existingAnswerId.get()), false);
         }
 
-        if (status != PracticeStatus.IN_PROGRESS) {
-            throw new BusinessException(ErrorCode.PRACTICE_COMPLETED);
-        }
+        lock.requireProceedable();
         CurrentQuestion current = questionRepository.findCurrent(practiceId).orElseThrow();
         if (current.id() != questionId || current.skipped()) {
             throw new BusinessException(ErrorCode.NOT_CURRENT_QUESTION);
@@ -101,11 +98,9 @@ public class AnswerService {
         String normalized = normalize(content);
         long practiceId = answerRepository.findPracticeIdForOwnerByAnswer(answerId, userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.ANSWER_NOT_FOUND));
-        PracticeStatus status = practiceRepository.lockForOwner(practiceId, userId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.ANSWER_NOT_FOUND));
-        if (status != PracticeStatus.IN_PROGRESS) {
-            throw new BusinessException(ErrorCode.PRACTICE_COMPLETED);
-        }
+        practiceLocker.lockForOwner(practiceId, userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.ANSWER_NOT_FOUND))
+                .requireProceedable();
         AttemptRow current = answerRepository.findAttemptWithCurrentRevision(answerId).orElseThrow();
         if (!current.hasRevision()) {
             // 음성 시도가 아직 글로 옮겨지지 않았다. 고칠 문구가 없다.
@@ -137,11 +132,9 @@ public class AnswerService {
     public FeedbackRequestResult requestFeedback(long userId, long revisionId) {
         long practiceId = answerRepository.findPracticeIdForOwner(revisionId, userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.ANSWER_REVISION_NOT_FOUND));
-        PracticeStatus status = practiceRepository.lockForOwner(practiceId, userId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.ANSWER_REVISION_NOT_FOUND));
-        if (status != PracticeStatus.IN_PROGRESS) {
-            throw new BusinessException(ErrorCode.PRACTICE_COMPLETED);
-        }
+        practiceLocker.lockForOwner(practiceId, userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.ANSWER_REVISION_NOT_FOUND))
+                .requireProceedable();
         if (!answerRepository.isCurrentRevision(revisionId)) {
             throw new BusinessException(ErrorCode.NOT_LATEST_REVISION);
         }
