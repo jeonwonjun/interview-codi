@@ -1,4 +1,4 @@
-import { CalendarDays, LogOut, MessageSquareText, UserRound } from 'lucide-react'
+import { CalendarDays, FileText, LogOut, MessageSquareText, UserRound } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link, NavLink } from 'react-router'
 import styles from './AppShell.module.css'
@@ -8,6 +8,7 @@ import { NavTabs } from './NavTabs'
 const DESTINATIONS = [
   { to: '/', label: '연습', icon: MessageSquareText, end: true },
   { to: '/practices', label: '기록', icon: CalendarDays, end: false },
+  { to: '/resumes', label: '이력서', icon: FileText, end: false },
   { to: '/me', label: '내 정보', icon: UserRound, end: true },
 ]
 
