@@ -252,6 +252,17 @@ public class ResumeRepository {
                 .update();
     }
 
+    /** 탈퇴: 사용자의 남은 이력서를 모두 논리 삭제한다. */
+    public int softDeleteAllOf(long userId) {
+        return jdbcClient.sql("""
+                        update resumes
+                        set deleted_at = now(), updated_at = now()
+                        where user_id = :userId and deleted_at is null
+                        """)
+                .param("userId", userId)
+                .update();
+    }
+
     public record ClientRequestMatch(long id, boolean deleted) {
     }
 

@@ -14,8 +14,8 @@ public class UserRepository {
     }
 
     /**
-     * 같은 카카오 회원번호가 없을 때만 삽입한다. 다른 요청이 같은 회원번호를 삽입 중이면 PostgreSQL이 그
-     * 트랜잭션의 결과를 기다린 뒤 충돌로 처리한다.
+     * 탈퇴하지 않은 같은 카카오 회원번호가 없을 때만 삽입한다. 다른 요청이 같은 회원번호를 삽입 중이면 PostgreSQL이 그
+     * 트랜잭션의 결과를 기다린 뒤 충돌로 처리한다. 탈퇴한 회원 행은 충돌하지 않아 다시 가입할 수 있다.
      *
      * @return 새로 만든 내부 사용자 ID. 이미 있으면 빈 값
      */
@@ -23,7 +23,7 @@ public class UserRepository {
         return jdbcClient.sql("""
                         insert into users (kakao_user_id)
                         values (:kakaoUserId)
-                        on conflict (kakao_user_id) do nothing
+                        on conflict (kakao_user_id) where deleted_at is null do nothing
                         returning id
                         """)
                 .param("kakaoUserId", kakaoUserId)
@@ -43,18 +43,21 @@ public class UserRepository {
                 .isPresent();
     }
 
-    /** 삭제된 사용자도 포함해 찾는다. 삭제 여부 판단은 서비스가 한다. */
-    public Optional<UserStatus> findStatusByKakaoUserId(long kakaoUserId) {
-        return jdbcClient.sql("""
-                        select id, deleted_at is not null as deleted
-                        from users
-                        where kakao_user_id = :kakaoUserId
-                        """)
+    /** 탈퇴하지 않은 사용자를 찾는다. */
+    public Optional<Long> findActiveIdByKakaoUserId(long kakaoUserId) {
+        return jdbcClient.sql("select id from users where kakao_user_id = :kakaoUserId and deleted_at is null")
                 .param("kakaoUserId", kakaoUserId)
-                .query(UserStatus.class)
+                .query(Long.class)
                 .optional();
     }
 
-    public record UserStatus(long id, boolean deleted) {
+    public void softDelete(long userId) {
+        jdbcClient.sql("""
+                        update users
+                        set deleted_at = now(), updated_at = now()
+                        where id = :userId and deleted_at is null
+                        """)
+                .param("userId", userId)
+                .update();
     }
 }

@@ -100,6 +100,10 @@ class KakaoLoginFlowTest {
         HttpResponse<String> me = getMe(loggedInCookie);
         assertThat(me.statusCode()).isEqualTo(200);
         assertThat(me.body()).isEqualTo("{\"id\":" + userId + "}");
+        assertThat(jdbcClient.sql("select count(*) from spring_session where principal_name = :userId")
+                .param("userId", String.valueOf(userId))
+                .query(Integer.class)
+                .single()).as("탈퇴할 때 모든 기기 세션을 찾도록 사용자 ID로 색인한다").isEqualTo(1);
         HttpResponse<String> oldSession = getMe(start.sessionCookie());
         assertThat(oldSession.statusCode()).as("로그인 전 세션 ID로는 접근할 수 없다").isEqualTo(401);
         assertThat(oldSession.headers().firstValue("Content-Type")).hasValue("application/problem+json");

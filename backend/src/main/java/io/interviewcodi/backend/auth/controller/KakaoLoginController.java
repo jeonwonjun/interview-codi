@@ -4,7 +4,6 @@ import io.interviewcodi.backend.auth.client.KakaoLoginException;
 import io.interviewcodi.backend.auth.client.KakaoOAuthClient;
 import io.interviewcodi.backend.auth.client.KakaoProperties;
 import io.interviewcodi.backend.auth.domain.LoginUser;
-import io.interviewcodi.backend.user.domain.DeletedUserException;
 import io.interviewcodi.backend.user.service.UserAccountService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
@@ -21,6 +20,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.session.FindByIndexNameSessionRepository;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -113,7 +113,7 @@ class KakaoLoginController {
         try {
             long kakaoUserId = kakaoOAuthClient.fetchKakaoUserId(code, pending.codeVerifier(), pending.redirectUri());
             userId = userAccountService.findOrCreateByKakaoUserId(kakaoUserId);
-        } catch (RestClientException | KakaoLoginException | DeletedUserException ex) {
+        } catch (RestClientException | KakaoLoginException ex) {
             log.warn("Kakao login failed", ex);
             return redirect(LOGIN_ERROR_URI);
         }
@@ -121,6 +121,8 @@ class KakaoLoginController {
         // 세션 고정 방어: 로그인 전 세션 ID를 공격자가 알고 있어도 로그인 후 세션을 쓰지 못하게 ID를 바꾼다.
         request.changeSessionId();
         session.setAttribute(LoginUser.SESSION_ATTRIBUTE, new LoginUser(userId));
+        // 세션 행의 principal_name에 내부 사용자 ID를 남겨, 탈퇴할 때 이 사용자의 모든 기기 세션을 찾아 지운다.
+        session.setAttribute(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, String.valueOf(userId));
         return redirect(LOGIN_SUCCESS_URI);
     }
 

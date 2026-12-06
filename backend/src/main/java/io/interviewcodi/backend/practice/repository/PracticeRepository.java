@@ -117,6 +117,17 @@ public class PracticeRepository {
                 .update();
     }
 
+    /** 탈퇴: 사용자의 남은 연습을 모두 논리 삭제한다. */
+    public int softDeleteAllOf(long userId) {
+        return jdbcClient.sql("""
+                        update practices
+                        set deleted_at = now(), updated_at = now()
+                        where user_id = :userId and deleted_at is null
+                        """)
+                .param("userId", userId)
+                .update();
+    }
+
     /** 워커가 결과를 반영할 때 연습 행을 잠근다. 사용자 요청과 같은 잠금 순서(연습 → 이력서 → 요청)를 지킨다. */
     public Optional<LockedPractice> lockById(long practiceId) {
         return jdbcClient.sql("""

@@ -4,6 +4,7 @@ import io.interviewcodi.backend.auth.domain.LoginUser;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import org.springframework.session.FindByIndexNameSessionRepository;
 import org.springframework.session.Session;
 import org.springframework.session.SessionRepository;
 
@@ -22,6 +23,7 @@ public final class TestLogin {
     public static Cookie sessionCookie(SessionRepository sessionRepository, long userId) {
         Session session = sessionRepository.createSession();
         session.setAttribute(LoginUser.SESSION_ATTRIBUTE, new LoginUser(userId));
+        session.setAttribute(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, String.valueOf(userId));
         sessionRepository.save(session);
         // DefaultCookieSerializer는 세션 ID를 Base64로 인코딩해 쿠키에 담는다.
         String value = Base64.getEncoder().encodeToString(session.getId().getBytes(StandardCharsets.UTF_8));
