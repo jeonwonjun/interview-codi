@@ -3,12 +3,14 @@ package io.interviewcodi.backend.user.service;
 import io.interviewcodi.backend.common.error.BusinessException;
 import io.interviewcodi.backend.common.error.ErrorCode;
 import io.interviewcodi.backend.user.repository.UserRepository;
+import java.time.Duration;
+import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 카카오 회원번호로 서비스 내부 사용자를 찾거나 처음이면 생성한다. 탈퇴한 사용자를 표시한다.
+ * 카카오 회원번호로 서비스 내부 사용자를 찾거나 처음이면 생성한다. 탈퇴한 사용자를 표시하고, 보관 기간이 지나면 행을 지운다.
  */
 @Service
 public class UserAccountService {
@@ -62,5 +64,19 @@ public class UserAccountService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void markWithdrawn(long userId) {
         userRepository.softDelete(userId);
+    }
+
+    public List<Long> findWithdrawnBefore(Duration retention, long afterId, int limit) {
+        return userRepository.findWithdrawnBefore(retention, afterId, limit);
+    }
+
+    /**
+     * 탈퇴한 사용자 행을 파기한다. 이 사용자의 연습·이력서를 먼저 파기해야 한다.
+     *
+     * @return 연습·이력서가 남아 지우지 못했으면 {@code false}
+     */
+    @Transactional
+    public boolean deleteWithdrawn(long userId) {
+        return userRepository.deleteWithdrawn(userId);
     }
 }
