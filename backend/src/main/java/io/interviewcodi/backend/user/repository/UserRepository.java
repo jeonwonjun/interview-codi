@@ -1,5 +1,7 @@
 package io.interviewcodi.backend.user.repository;
 
+import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -59,5 +61,37 @@ public class UserRepository {
                         """)
                 .param("userId", userId)
                 .update();
+    }
+
+    /** 탈퇴한 지 {@code retention}이 지난 사용자. ID가 {@code afterId}보다 큰 것부터 차례로 고른다. */
+    public List<Long> findWithdrawnBefore(Duration retention, long afterId, int limit) {
+        return jdbcClient.sql("""
+                        select id
+                        from users
+                        where deleted_at < now() - make_interval(secs => :retentionSeconds) and id > :afterId
+                        order by id
+                        limit :limit
+                        """)
+                .param("retentionSeconds", retention.toSeconds())
+                .param("afterId", afterId)
+                .param("limit", limit)
+                .query(Long.class)
+                .list();
+    }
+
+    /**
+     * 탈퇴한 사용자 행을 지운다. 연습·이력서가 하나라도 남아 있으면 지우지 않는다.
+     *
+     * @return 지웠으면 {@code true}
+     */
+    public boolean deleteWithdrawn(long userId) {
+        return jdbcClient.sql("""
+                        delete from users u
+                        where u.id = :userId and u.deleted_at is not null
+                          and not exists (select 1 from practices p where p.user_id = u.id)
+                          and not exists (select 1 from resumes r where r.user_id = u.id)
+                        """)
+                .param("userId", userId)
+                .update() == 1;
     }
 }
