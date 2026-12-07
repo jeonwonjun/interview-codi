@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.interviewcodi.backend.TestcontainersConfiguration;
-import io.interviewcodi.backend.user.domain.DeletedUserException;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -83,19 +82,21 @@ class UserAccountServiceTest {
     }
 
     @Test
-    @DisplayName("삭제된 사용자의 로그인은 거부한다")
-    void rejectsDeletedUser() {
+    @DisplayName("탈퇴한 카카오 계정으로 다시 로그인하면 새 사용자를 만든다")
+    void createsNewUserAfterWithdrawal() {
         long kakaoUserId = NEXT_KAKAO_USER_ID.incrementAndGet();
-        long userId = userAccountService.findOrCreateByKakaoUserId(kakaoUserId);
-        jdbcClient.sql("update users set deleted_at = now() where id = :id").param("id", userId).update();
+        long withdrawn = userAccountService.findOrCreateByKakaoUserId(kakaoUserId);
+        jdbcClient.sql("update users set deleted_at = now() where id = :id").param("id", withdrawn).update();
 
-        assertThatThrownBy(() -> userAccountService.findOrCreateByKakaoUserId(kakaoUserId))
-                .isInstanceOf(DeletedUserException.class);
-        assertThat(countUsers(kakaoUserId)).isEqualTo(1);
+        long rejoined = userAccountService.findOrCreateByKakaoUserId(kakaoUserId);
+
+        assertThat(rejoined).isNotEqualTo(withdrawn);
+        assertThat(countUsers(kakaoUserId)).isEqualTo(2);
+        assertThat(userAccountService.findOrCreateByKakaoUserId(kakaoUserId)).isEqualTo(rejoined);
     }
 
     @Test
-    @DisplayName("DB가 중복 회원번호를 거부한다")
+    @DisplayName("DB가 탈퇴하지 않은 회원끼리의 중복 회원번호를 거부한다")
     void databaseRejectsDuplicateKakaoUserId() {
         long kakaoUserId = NEXT_KAKAO_USER_ID.incrementAndGet();
         userAccountService.findOrCreateByKakaoUserId(kakaoUserId);

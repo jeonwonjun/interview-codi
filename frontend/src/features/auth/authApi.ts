@@ -22,3 +22,8 @@ export async function fetchMe(): Promise<Me | null> {
 export function logout(): Promise<void> {
   return api.post<void>('/api/logout')
 }
+
+/** 탈퇴. 연습·이력서를 모두 지우고 모든 기기의 로그인을 끝낸다. */
+export function withdraw(): Promise<void> {
+  return api.delete<void>('/api/me')
+}

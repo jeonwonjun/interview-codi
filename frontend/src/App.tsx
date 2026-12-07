@@ -82,7 +82,7 @@ function AuthenticatedApp() {
         <Route path="/" element={<HomePage />} />
         <Route path="/practices" element={<HistoryPage />} />
         <Route path="/practices/:practiceId" element={<PracticePage />} />
-        <Route path="/me" element={<MyPage onLogout={logoutAction} />} />
+        <Route path="/me" element={<MyPage onLogout={logoutAction} onWithdrawn={markAnonymous} />} />
         <Route path="/resumes" element={<ResumeListPage />} />
         <Route path="/resumes/new" element={<ResumeFormPage />} />
         <Route path="/resumes/:resumeId" element={<ResumeDetailPage />} />

@@ -27,6 +27,7 @@ import io.interviewcodi.backend.practice.service.PracticeLocker.ProgressLock;
 import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -169,5 +170,18 @@ public class PracticeService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.PRACTICE_NOT_FOUND));
         practiceRepository.softDelete(practiceId);
         aiRequestRepository.discardAllPending(practiceId, DiscardReason.PRACTICE_DELETED);
+    }
+
+    /**
+     * 탈퇴: 사용자의 연습과 이력서를 모두 논리 삭제하고 아직 꺼내지 않은 AI 요청을 버린다. 처리 중인 요청은 워커가 결과를
+     * 반영할 때 연습·이력서가 지워진 것을 보고 버린다.
+     * <p>
+     * 잠금 순서(practices → resumes → ai_requests)를 지킨다. 호출한 쪽이 사용자 행을 먼저 잠근 트랜잭션 안에서 부른다.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void deleteAllOf(long userId) {
+        practiceRepository.softDeleteAllOf(userId);
+        resumeRepository.softDeleteAllOf(userId);
+        aiRequestRepository.discardAllPendingOf(userId, DiscardReason.USER_WITHDRAWN);
     }
 }

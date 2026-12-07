@@ -98,6 +98,20 @@ public class AiRequestRepository {
                 .update();
     }
 
+    /** 탈퇴: 사용자의 연습과 이력서에 걸린 아직 꺼내지 않은 요청을 모두 버린다. 처리 중인 요청은 워커가 반영할 때 버린다. */
+    public int discardAllPendingOf(long userId, DiscardReason reason) {
+        return jdbcClient.sql("""
+                        update ai_requests
+                        set status = 'DISCARDED', discard_reason = :reason, finished_at = now(), updated_at = now()
+                        where status = 'PENDING'
+                          and (practice_id in (select id from practices where user_id = :userId)
+                               or resume_id in (select id from resumes where user_id = :userId))
+                        """)
+                .param("userId", userId)
+                .param("reason", reason.name())
+                .update();
+    }
+
     /** 녹음별 가장 최근 인식 요청. */
     public List<TranscribeRow> findLatestTranscribeRequests(long practiceId) {
         return jdbcClient.sql("""
