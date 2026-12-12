@@ -201,3 +201,83 @@
     padding: var(--space-lg) var(--space-card-mobile);
   }
 }
+
+.intro {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: var(--space-lg);
+  padding: var(--space-3xl) var(--space-xl);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  text-align: center;
+  gap: var(--space-sm);
+}
+
+.steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-lg);
+  margin: var(--space-xl) 0;
+  list-style: none;
+  padding: 0;
+  max-width: 840px;
+}
+
+.steps li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  color: var(--color-text-secondary);
+  font: var(--type-caption);
+}
+
+.steps strong {
+  font: var(--type-body-strong);
+  color: var(--color-text);
+}
+
+.example {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  background: var(--color-brand-soft);
+  color: var(--color-brand-text);
+  border-radius: var(--radius-card);
+  min-height: 144px;
+  padding: var(--space-lg);
+  margin-bottom: var(--space-sm);
+  gap: var(--space-md);
+  font: var(--type-button-sm);
+}
+
+.privacy {
+  display: grid;
+  gap: var(--space-xs);
+  padding: var(--space-lg);
+  font: var(--type-caption);
+  color: var(--color-text-secondary);
+  background: var(--color-surface-subtle);
+  border-radius: var(--radius-control);
+}
+
+.privacy strong { color: var(--color-text); }
+.experiences, .experienceText { min-width: 0; overflow-wrap: anywhere; }
+.list { padding: 0; margin: 0; }
+.itemText { flex: 1; }
+.item > :nth-child(2) { max-width: 45%; }
+.summaryToggle { padding: var(--space-sm) 0; }
+
+@media (max-width: 767px) {
+  .intro { padding: var(--space-xl) var(--space-lg); margin-top: 0; }
+  .steps { grid-template-columns: 1fr; margin: var(--space-md) 0; text-align: left; }
+  .example { display: flex; align-items: center; min-height: 0; margin: 0; padding: var(--space-md); }
+  .example svg { flex: none; }
+  .intro > button { width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .item, .chevron, .experience { transition: none; }
+  .item:hover .chevron { transform: none; }
+}

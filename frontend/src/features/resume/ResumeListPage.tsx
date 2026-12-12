@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import { ChevronRight, FilePlus, FileText } from 'lucide-react'
+import { ChevronRight, FilePlus, FileText, ListChecks, MessageSquareText } from 'lucide-react'
 import { Link, useNavigate } from 'react-router'
 import { Badge } from '../../shared/ui/Badge'
 import { Button } from '../../shared/ui/Button'
-import { EmptyState } from '../../shared/ui/EmptyState'
+import { Pending } from '../../shared/ui/Pending'
 import { ErrorBanner } from '../../shared/ui/ErrorBanner'
 import { formatDateTime } from '../practice/labels'
 import { analysisLabel } from './analysisStatus'
@@ -15,6 +15,7 @@ type State = { status: 'loading' } | { status: 'loaded'; items: ResumeSummary[] 
 /** 내 이력서 목록. 하나를 골라 경험을 확인하고 연습을 시작한다. */
 export function ResumeListPage() {
   const navigate = useNavigate()
+  const [loadNo, setLoadNo] = useState(0)
   const [state, setState] = useState<State>({ status: 'loading' })
 
   useEffect(() => {
@@ -26,10 +27,10 @@ export function ResumeListPage() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [loadNo])
 
   if (state.status === 'loading') {
-    return null
+    return <Pending>이력서를 불러오고 있어요.</Pending>
   }
   const items = state.status === 'loaded' ? state.items : []
   const full = items.length >= MAX_RESUMES
@@ -48,15 +49,48 @@ export function ResumeListPage() {
         </div>
       </div>
 
-      {state.status === 'error' && <ErrorBanner>이력서를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</ErrorBanner>}
-
-      {state.status === 'loaded' && items.length === 0 ? (
-        <EmptyState
-          icon={FileText}
-          title="아직 넣은 이력서가 없어요"
-          description="이력서를 붙여넣거나 PDF로 올리면, 적힌 프로젝트 경험마다 질문을 만들어 드려요."
-          action={addButton}
-        />
+      {state.status === 'error' ? (
+        <>
+          <ErrorBanner>이력서를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</ErrorBanner>
+          <div className={styles.actions}>
+            <Button variant="secondary" onClick={() => {
+              setState({ status: 'loading' })
+              setLoadNo((n) => n + 1)
+            }}>다시 불러오기</Button>
+          </div>
+        </>
+      ) : items.length === 0 ? (
+        <section className={styles.intro} aria-label="이력서 연습 예시">
+          <h2 className={styles.heading}>아직 넣은 이력서가 없어요</h2>
+          <p className={styles.lead}>예를 들어 좌석 예약 프로젝트를 적었다면 이렇게 연습할 수 있어요.</p>
+          <ol className={styles.steps}>
+            <li>
+              <div className={styles.example}>
+                <FileText size={24} aria-hidden="true" />
+                <p>“예약 취소 API에서 남은 좌석 수를 복구했습니다.”</p>
+              </div>
+              <strong>1. 이력서 넣기</strong>
+              PDF에서 글을 불러오거나 직접 붙여넣어요.
+            </li>
+            <li>
+              <div className={styles.example}>
+                <ListChecks size={24} aria-hidden="true" />
+                <p>좌석 예약 서비스</p>
+              </div>
+              <strong>2. 경험 고르기</strong>
+              AI가 찾은 프로젝트 중 하나를 골라요.
+            </li>
+            <li>
+              <div className={styles.example}>
+                <MessageSquareText size={24} aria-hidden="true" />
+                <p>예약을 취소하면 좌석 수가 어떻게 바뀌나요?</p>
+              </div>
+              <strong>3. 내 경험으로 답하기</strong>
+              질문의 근거가 된 문장을 보며 답해요.
+            </li>
+          </ol>
+          {addButton}
+        </section>
       ) : (
         <>
           <ul className={styles.list}>
@@ -75,12 +109,10 @@ export function ResumeListPage() {
               </li>
             ))}
           </ul>
-          {state.status === 'loaded' && (
-            <div className={styles.actions}>
+          <div className={styles.actions}>
               {full && <span className={styles.caption}>이력서는 {MAX_RESUMES}개까지 둘 수 있어요. 쓰지 않는 이력서를 지워 주세요.</span>}
               {addButton}
-            </div>
-          )}
+          </div>
         </>
       )}
     </div>

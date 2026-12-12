@@ -1,6 +1,6 @@
 import { CalendarDays, FileText, LogOut, MessageSquareText, UserRound } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { Link, NavLink } from 'react-router'
+import { Link, matchPath, useLocation } from 'react-router'
 import styles from './AppShell.module.css'
 import { IconButton } from './IconButton'
 import { NavTabs } from './NavTabs'
@@ -19,17 +19,23 @@ const DESTINATIONS = [
  * - 앱(768px 미만): 아래쪽 탭. 로그아웃은 내 정보에서 한다.
  * 보이지 않는 메뉴는 display: none이라 화면 읽기 프로그램에도 하나만 읽힌다.
  */
-export function AppShell({ onLogout, children }: { onLogout: () => void; children: ReactNode }) {
+export function AppShell({ onLogout, children, practicing = false }: {
+  onLogout: () => void
+  children: ReactNode
+  practicing?: boolean
+}) {
+  const { pathname } = useLocation()
+  const activeTo = practicing ? '/' : DESTINATIONS.find(({ to, end }) => matchPath({ path: to, end }, pathname))?.to
   return (
     <div className={styles.shell}>
       <aside className={styles.sidebar}>
         <Brand />
         <nav aria-label="화면 이동" className={styles.sideNav}>
-          {DESTINATIONS.map(({ to, label, icon: Icon, end }) => (
-            <NavLink key={to} to={to} end={end} className={styles.sideLink}>
+          {DESTINATIONS.map(({ to, label, icon: Icon }) => (
+            <Link key={to} to={to} aria-current={activeTo === to ? 'page' : undefined} className={styles.sideLink}>
               <Icon size={20} aria-hidden="true" />
               {label}
-            </NavLink>
+            </Link>
           ))}
         </nav>
         <button type="button" className={styles.sideLogout} onClick={onLogout}>
@@ -41,7 +47,7 @@ export function AppShell({ onLogout, children }: { onLogout: () => void; childre
       <header className={styles.topbar}>
         <Brand />
         <div className={styles.topActions}>
-          <NavTabs label="화면 이동" tabs={DESTINATIONS.map(({ to, label }) => ({ to, label }))} />
+          <NavTabs label="화면 이동" activeTo={activeTo} tabs={DESTINATIONS} />
           <IconButton icon={LogOut} label="로그아웃" onClick={onLogout} />
         </div>
       </header>
@@ -49,11 +55,11 @@ export function AppShell({ onLogout, children }: { onLogout: () => void; childre
       <main className={styles.main}>{children}</main>
 
       <nav aria-label="화면 이동" className={styles.bottomTabs}>
-        {DESTINATIONS.map(({ to, label, icon: Icon, end }) => (
-          <NavLink key={to} to={to} end={end} className={styles.bottomTab}>
+        {DESTINATIONS.map(({ to, label, icon: Icon }) => (
+          <Link key={to} to={to} aria-current={activeTo === to ? 'page' : undefined} className={styles.bottomTab}>
             <Icon size={22} aria-hidden="true" />
             {label}
-          </NavLink>
+          </Link>
         ))}
       </nav>
     </div>

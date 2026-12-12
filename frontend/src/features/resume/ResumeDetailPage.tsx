@@ -117,7 +117,7 @@ export function ResumeDetailPage() {
   }
 
   if (state.status === 'loading') {
-    return null
+    return <Pending>이력서를 불러오고 있어요.</Pending>
   }
   if (state.status === 'not-found' || state.status === 'error' || resume == null) {
     return (
@@ -127,6 +127,9 @@ export function ResumeDetailPage() {
             ? '이력서를 찾을 수 없어요. 지웠거나 다른 계정의 이력서일 수 있어요.'
             : '이력서를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.'}
         </ErrorBanner>
+        {state.status === 'error' && (
+          <Button variant="secondary" onClick={() => void load()}>다시 불러오기</Button>
+        )}
         <Link to="/resumes">내 이력서로</Link>
       </div>
     )
@@ -149,7 +152,7 @@ export function ResumeDetailPage() {
           <Pending>
             {slow ? '경험을 찾는 데 오래 걸리고 있어요. 조금만 더 기다려 주세요.' : '이력서에서 연습할 경험을 찾고 있어요.'}
           </Pending>
-          <p className={styles.caption}>한 번만 기다리면 다음부터는 바로 연습을 시작할 수 있어요.</p>
+          <p className={styles.caption}>이력서는 저장됐어요. 이 화면을 나가도 분석이 이어져요. 나중에 내 이력서에서 다시 열어 보세요.</p>
         </Card>
       ) : resume.analysis.status !== 'SUCCEEDED' ? (
         <Card>
@@ -180,7 +183,9 @@ export function ResumeDetailPage() {
       ) : (
         <>
           <fieldset className={styles.experiences}>
-            <legend className={styles.legend}>어떤 경험으로 연습할까요?</legend>
+            <legend className={styles.legend}>
+              {experiences.length === 1 ? '이 경험으로 바로 시작할 수 있어요' : '어떤 경험으로 연습할까요?'}
+            </legend>
             {experiences.map((experience) => (
               <label key={experience.id} className={styles.experience}>
                 <input
@@ -188,6 +193,7 @@ export function ResumeDetailPage() {
                   type="radio"
                   name="experience"
                   value={experience.id}
+                  disabled={busy}
                   checked={chosen === experience.id}
                   onChange={() => setSelected(experience.id)}
                 />
@@ -229,8 +235,7 @@ export function ResumeDetailPage() {
         onConfirm={() => void remove()}
         onCancel={() => setConfirmingDelete(false)}
       >
-        지운 이력서는 다시 볼 수 없어요. 이 이력서로 한 연습의 질문·답변·피드백은 기록으로 남고, 더 이어서 할 수는
-        없어요.
+        지운 이력서는 다시 볼 수 없어요. 이 이력서로 한 연습의 질문·답변·피드백은 기록으로 남고, 더 이어서 할 수는 없어요. 질문의 근거 문장과 녹음도 남아요. 함께 지우려면 연습 기록을 따로 삭제해 주세요.
       </ConfirmDialog>
     </div>
   )

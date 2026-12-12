@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { LogOut } from 'lucide-react'
+import { ApiError } from '../../shared/api/client'
 import { Button } from '../../shared/ui/Button'
 import { Card } from '../../shared/ui/Card'
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog'
@@ -22,8 +23,10 @@ export function MyPage({ onLogout, onWithdrawn }: { onLogout: () => void; onWith
       await withdraw()
       toast('탈퇴했어요. 그동안 연습해 주셔서 고마워요.', 'success')
       onWithdrawn()
-    } catch {
-      setError('탈퇴하지 못했어요. 잠시 후 다시 시도해 주세요.')
+    } catch (caught) {
+      setError(caught instanceof ApiError && caught.code === 'KAKAO_UNLINK_FAILED'
+        ? '카카오 연결을 끊지 못해 탈퇴가 취소됐어요. 잠시 후 다시 시도해 주세요.'
+        : '탈퇴하지 못했어요. 잠시 후 다시 시도해 주세요.')
       setWithdrawing(false)
       setConfirming(false)
     }
@@ -45,7 +48,8 @@ export function MyPage({ onLogout, onWithdrawn }: { onLogout: () => void; onWith
       <Card>
         <h2 className={styles.heading}>탈퇴</h2>
         <p className={styles.body}>
-          연습 기록, 답변 녹음, 이력서를 모두 지우고 모든 기기에서 로그아웃해요. 지운 자료는 30일 뒤 완전히 파기해요.
+          모든 기기에서 로그아웃하고 연습 기록, 답변 녹음, 이력서를 바로 볼 수 없게 돼요.
+          삭제한 지 30일이 지나면 매일 실행되는 파기 작업에서 지워요.
         </p>
         <div>
           <Button variant="ghost" onClick={() => setConfirming(true)}>

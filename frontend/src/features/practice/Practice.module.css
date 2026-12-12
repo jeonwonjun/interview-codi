@@ -152,6 +152,7 @@
 
 .secondaryActions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-xs);
 }
@@ -214,14 +215,6 @@ details[open] .previous {
   letter-spacing: var(--tracking-display);
 }
 
-.attempt {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-  padding-top: var(--space-lg);
-  border-top: 1px solid var(--color-border);
-}
-
 @media (max-width: 767px) {
   .previousCard,
   .questionCard {
@@ -252,4 +245,96 @@ details[open] .previous {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   margin: 0;
+}
+
+.page[data-recording] > .secondaryActions,
+.page[data-recording] .reminder details,
+.page[data-recording] .quote,
+.page[data-recording] > .previousCard {
+  display: none;
+}
+
+.page[data-recording] .question {
+  max-height: 30svh;
+  overflow-y: auto;
+}
+
+.quote summary {
+  min-height: 32px;
+}
+
+.badgeRow,
+.questionHead,
+.previousItem,
+.question,
+.answerText,
+.observation {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.badgeRow > span {
+  min-width: 0;
+}
+
+.reminder {
+  display: grid;
+  gap: var(--space-sm);
+}
+
+.reminder details {
+  padding-inline: var(--space-lg);
+}
+
+.reminder summary {
+  min-height: 40px;
+}
+
+.reminder .answerText {
+  margin-top: var(--space-xs);
+  color: var(--color-text-secondary);
+}
+
+.earlierAnswers summary {
+  min-height: 40px;
+  color: var(--color-brand-text);
+}
+
+.earlierAnswers p {
+  display: grid;
+  gap: var(--space-xs);
+  padding: var(--space-md) var(--space-lg);
+  background: var(--color-surface-subtle);
+  border-radius: var(--radius-control);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.earlierAnswers p + p {
+  margin-top: var(--space-sm);
+}
+
+.comparison {
+  display: grid;
+  gap: var(--space-xs);
+  padding: var(--space-lg);
+  border-radius: var(--radius-card);
+  background: var(--color-brand-soft);
+}
+
+.comparison .label {
+  color: var(--color-brand-text);
+  font-weight: 600;
+}
+
+.comparison p + strong {
+  margin-top: var(--space-sm);
+}
+
+@media (max-width: 479px) {
+  .actions > button {
+    flex: 1 1 auto;
+    padding-inline: var(--space-md);
+    font: var(--type-button-sm);
+  }
 }

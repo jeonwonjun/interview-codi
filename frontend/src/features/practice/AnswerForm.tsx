@@ -41,7 +41,7 @@ export function AnswerForm({ initialValue = '', submitLabel, busy, onSubmit, onC
           label="내 답변"
           value={content}
           maxLength={MAX_LENGTH}
-          placeholder="말하듯이 적어 보세요. 1분 정도면 300~500자예요."
+          placeholder="면접에서 말하듯이 적어 보세요."
           hint={lengthHint(length)}
           hintTone={inOneMinute ? 'positive' : 'default'}
           onChange={(event) => setContent(event.target.value)}

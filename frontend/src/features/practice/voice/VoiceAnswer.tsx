@@ -1,7 +1,8 @@
 import { Keyboard, Mic, RotateCcw, Square } from 'lucide-react'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Button } from '../../../shared/ui/Button'
 import { Card } from '../../../shared/ui/Card'
+import { PulseDot } from '../../../shared/ui/PulseDot'
 import { formatClock, MAX_DURATION_MS } from './recording'
 import { type RecordedAudio, useRecorder } from './useRecorder'
 import styles from './Voice.module.css'
@@ -12,20 +13,28 @@ type Props = {
   /** 녹음을 올린다. 실패하면 false를 돌려주고, 녹음은 지우지 않아 그대로 다시 보낼 수 있다. */
   onSubmit: (audio: RecordedAudio) => Promise<boolean>
   onUseText: () => void
-  /** 마이크를 쓸 수 없을 때. 화면은 같은 질문에서 글로 답하도록 바꾼다. */
   onUnavailable: (reason: 'denied' | 'no-device' | 'unsupported') => void
   onRecordingStart?: () => void
+  onRecordingChange?: (recording: boolean) => void
   onCancel?: () => void
 }
 
-const LEVEL_BARS = 5
+type Upload = 'idle' | 'sending' | 'failed'
 
-/**
- * 음성 답변. 녹음 → 들어 보기 → 제출. 2초 미만·무음이면 올리지 않고 다시 녹음하거나 글로 답하게 한다.
- * 약 1분은 안내일 뿐이고, 3분이 되면 멈추고 그때까지를 제출할지 묻는다.
- */
-export function VoiceAnswer({ submitLabel, busy, onSubmit, onUseText, onUnavailable, onRecordingStart, onCancel }: Props) {
+export function VoiceAnswer({
+  submitLabel,
+  busy,
+  onSubmit,
+  onUseText,
+  onUnavailable,
+  onRecordingStart,
+  onRecordingChange,
+  onCancel,
+}: Props) {
   const { state, start, stop, reset } = useRecorder()
+  const [upload, setUpload] = useState<Upload>('idle')
+  const recording = state.status === 'recording'
+  const disabled = busy || upload === 'sending'
 
   useEffect(() => {
     if (state.status === 'unavailable') {
@@ -33,84 +42,88 @@ export function VoiceAnswer({ submitLabel, busy, onSubmit, onUseText, onUnavaila
     }
   }, [state, onUnavailable])
 
+  useEffect(() => {
+    if (recording) {
+      onRecordingChange?.(true)
+      return () => onRecordingChange?.(false)
+    }
+  }, [recording, onRecordingChange])
+
   const begin = () => {
+    setUpload('idle')
     onRecordingStart?.()
     void start()
   }
 
   const submit = async (audio: RecordedAudio) => {
+    setUpload('sending')
     if (await onSubmit(audio)) {
       reset()
+      setUpload('idle')
+    } else {
+      setUpload('failed')
     }
   }
 
-  const textSwitch = (
-    <Button variant="ghost" size="sm" icon={Keyboard} onClick={onUseText} disabled={busy || state.status === 'recording'}>
-      글로 답하기
-    </Button>
-  )
-
-  const cancelButton = onCancel && (
-    <Button
-      variant="ghost"
-      size="sm"
-      onClick={() => {
-        reset()
-        onCancel()
-      }}
-      disabled={busy}
-    >
-      취소
-    </Button>
+  const alternatives = (
+    <div className={styles.actions}>
+      {onCancel && (
+        <Button variant="ghost" size="sm" onClick={onCancel} disabled={disabled}>
+          취소
+        </Button>
+      )}
+      <Button variant="ghost" size="sm" icon={Keyboard} onClick={onUseText} disabled={disabled}>
+        글로 답하기
+      </Button>
+    </div>
   )
 
   return (
     <Card as="div" aria-label="음성 답변">
-      {state.status === 'recording' ? (
-        <div className={styles.recorder}>
-          <button type="button" className={`${styles.recordButton} ${styles.recording}`} onClick={stop}>
-            <Square size={22} fill="currentColor" aria-hidden="true" />
-            <span className={styles.visuallyHidden}>녹음 마치기</span>
-          </button>
-          <LevelMeter level={state.level} />
-          <p className={styles.clock} aria-live="off">
-            <span className={styles.recDot} aria-hidden="true" />
-            {formatClock(state.elapsedMs)} <span className={styles.clockLimit}>/ {formatClock(MAX_DURATION_MS)}</span>
-          </p>
-          <p className={styles.hint}>다 말했으면 버튼을 눌러 녹음을 마쳐요.</p>
-        </div>
-      ) : state.status === 'recorded' ? (
+      {state.status === 'recorded' ? (
         <Recorded
           audio={state.audio}
           submitLabel={submitLabel}
-          busy={busy}
+          disabled={disabled}
+          upload={upload}
           onSubmit={() => void submit(state.audio)}
           onRetake={begin}
-          textSwitch={textSwitch}
-          cancel={cancelButton}
+          alternatives={alternatives}
         />
       ) : (
         <div className={styles.recorder}>
+          {recording && (
+            <div className={styles.recordStatus}>
+              <span className={styles.recordLabel} role="status">
+                <PulseDot /> 녹음 중
+              </span>
+              <LevelMeter level={state.level} />
+              <span className={styles.clock} aria-live="off">
+                {formatClock(state.elapsedMs)} <span className={styles.clockLimit}>/ {formatClock(MAX_DURATION_MS)}</span>
+              </span>
+            </div>
+          )}
           <button
             type="button"
             className={styles.recordButton}
-            onClick={begin}
-            disabled={busy || state.status === 'requesting'}
+            onClick={recording ? stop : begin}
+            disabled={!recording && (disabled || state.status === 'requesting')}
           >
-            <Mic size={26} aria-hidden="true" />
-            <span className={styles.visuallyHidden}>녹음 시작</span>
+            <span className={recording ? styles.stopIcon : styles.startIcon} aria-hidden="true">
+              {recording ? <Square size={22} fill="currentColor" /> : <Mic size={28} />}
+            </span>
+            {recording ? '녹음 마치기' : '녹음 시작'}
           </button>
-          <p className={styles.hint}>
-            {state.status === 'requesting'
-              ? '마이크 사용을 허락해 주세요.'
-              : state.status === 'error'
-                ? '녹음을 시작하지 못했어요. 다시 누르거나 글로 답해 주세요.'
-                : '버튼을 누르고 1분 정도 말해 보세요. 3분까지 녹음돼요.'}
+          <p className={styles.hint} aria-live="polite">
+            {recording
+              ? '마치면 녹음을 들어보고 제출할 수 있어요.'
+              : state.status === 'requesting'
+                ? '마이크 사용을 허락해 주세요.'
+                : state.status === 'error'
+                  ? '녹음을 시작하지 못했어요. 다시 누르거나 글로 답해 주세요.'
+                  : '1분 정도 편하게 말해 보세요. 최대 3분까지 녹음돼요.'}
           </p>
-          <div className={styles.actions}>
-            {cancelButton}
-            {textSwitch}
-          </div>
+          {!recording && alternatives}
         </div>
       )}
     </Card>
@@ -120,70 +133,69 @@ export function VoiceAnswer({ submitLabel, busy, onSubmit, onUseText, onUnavaila
 function Recorded({
   audio,
   submitLabel,
-  busy,
+  disabled,
+  upload,
   onSubmit,
   onRetake,
-  textSwitch,
-  cancel,
+  alternatives,
 }: {
   audio: RecordedAudio
   submitLabel: string
-  busy: boolean
+  disabled: boolean
+  upload: Upload
   onSubmit: () => void
   onRetake: () => void
-  textSwitch: React.ReactNode
-  cancel: React.ReactNode
+  alternatives: React.ReactNode
 }) {
   if (audio.verdict !== 'ok') {
     return (
-      <div className={styles.recorder} role="alert">
-        <p className={styles.problem}>
+      <div className={styles.recorder}>
+        <p role="alert">
           {audio.verdict === 'too-short'
-            ? '녹음이 너무 짧아요. 다시 녹음하거나 글로 답해 주세요.'
-            : '소리가 들리지 않았어요. 마이크를 확인하고 다시 녹음하거나 글로 답해 주세요.'}
+            ? '녹음이 너무 짧아요. 2초 이상 말해 보세요.'
+            : '소리가 들리지 않았어요. 마이크를 확인해 주세요.'}
         </p>
-        <div className={styles.actions}>
-          {cancel}
-          {textSwitch}
-          <Button variant="secondary" icon={RotateCcw} onClick={onRetake}>
-            다시 녹음
-          </Button>
-        </div>
+        <Button icon={RotateCcw} onClick={onRetake} disabled={disabled}>
+          다시 녹음
+        </Button>
+        {alternatives}
       </div>
     )
   }
+
   return (
     <div className={styles.review}>
-      <span className={styles.label}>
-        내 녹음 · {formatClock(audio.durationMs)}
-        {audio.autoStopped && ' · 3분이 되어 녹음을 멈췄어요. 여기까지 제출할까요?'}
-      </span>
-      <audio className={styles.player} controls src={audio.url} />
+      <strong className={styles.reviewHeading}>내 녹음 · {formatClock(audio.durationMs)}</strong>
+      {audio.autoStopped && <p>3분이 되어 녹음을 멈췄어요. 여기까지 제출할까요?</p>}
+      <audio className={styles.player} controls src={audio.url} aria-label="제출 전 녹음 듣기" />
+      <p className={styles.hint} role="status">
+        {upload === 'sending'
+          ? '녹음을 올리고 있어요.'
+          : upload === 'failed'
+            ? '녹음은 이 화면에 남아 있어요. 같은 녹음을 다시 제출할 수 있어요.'
+            : '아직 제출하지 않았어요. 이 화면을 떠나면 녹음이 사라져요.'}
+      </p>
       <div className={styles.reviewActions}>
-        <div className={styles.minorActions}>
-          {cancel}
-          {textSwitch}
-        </div>
-        <div className={styles.mainActions}>
-          <Button variant="secondary" icon={RotateCcw} onClick={onRetake} disabled={busy}>
-            다시 녹음
-          </Button>
-          <Button onClick={onSubmit} loading={busy}>
-            {submitLabel}
-          </Button>
-        </div>
+        <Button variant="secondary" icon={RotateCcw} onClick={onRetake} disabled={disabled}>
+          다시 녹음
+        </Button>
+        <Button onClick={onSubmit} disabled={disabled} loading={upload === 'sending'}>
+          {submitLabel}
+        </Button>
       </div>
+      {alternatives}
     </div>
   )
 }
 
-/** 지금 소리 크기. 말소리(RMS 약 0.05~0.3)가 막대 대부분을 채우도록 늘려 보여 준다. */
+/** 말소리(RMS 약 0.05~0.3)가 막대 대부분을 채우도록 늘려 보여 준다. */
 function LevelMeter({ level }: { level: number }) {
-  const filled = Math.min(LEVEL_BARS, Math.round(Math.sqrt(level / 0.3) * LEVEL_BARS))
+  const bars = 12
+  const filled = Math.min(bars, Math.round(Math.sqrt(level / 0.3) * bars))
   return (
     <div className={styles.meter} aria-hidden="true">
-      {Array.from({ length: LEVEL_BARS }, (_, index) => (
-        <span key={index} className={index < filled ? `${styles.bar} ${styles.barOn}` : styles.bar} />
+      {Array.from({ length: bars }, (_, index) => (
+        <span key={index} className={index < filled ? styles.barOn : styles.bar} />
       ))}
     </div>
   )
