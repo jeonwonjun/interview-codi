@@ -35,6 +35,10 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorCompletionService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
@@ -46,6 +50,8 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * 텍스트 연습의 피드백·꼬리질문 생성을 실제 LLM(OpenAI·Gemini)으로 평가한다. 일반 테스트에서 빠지고 {@code ./gradlew aiEval}로만 돈다.
  * <p>
+ * {@code -Deval.suite=depth}는 문항마다 부분·모호·응용 답변 세 개를 독립적으로 평가한다.
+ * {@code -Deval.ids}와 {@code -Deval.limit}은 depth와 bank에서는 문항 단위, 기본 대화에서는 사례 단위로 적용한다.
  * 실제 호출 전에는 계획(요청 수·최대 출력 토큰·유료 기준 최대 비용)만 출력한다. {@code -Deval.execute=true}가 있어야 호출한다.
  * 키는 환경 변수나 저장소 루트 {@code .env}의 {@code OPENAI_API_KEY}·{@code GEMINI_API_KEY}에서 읽고, 화면·보고서에 남기지 않는다.
  * 평가 답변은 직접 만든 예시라 개인정보가 없으므로 무료 등급 키로 돌릴 수 있다.
@@ -80,6 +86,7 @@ class TextPracticeAiEval {
             .map(String::strip).filter(model -> !model.isEmpty()).toList();
     private static final boolean EXECUTE = Boolean.parseBoolean(System.getProperty("eval.execute", "false"));
     private static final long DELAY_MILLIS = Long.parseLong(System.getProperty("eval.delayMs", "4000"));
+    private static final int WORKERS = Integer.getInteger("eval.workers", 1);
     /** 생각·추론 깊이. Gemini thinking_level, OpenAI reasoning.effort에 그대로 쓴다. */
     private static final String THINKING = System.getProperty("eval.thinkingLevel", "low");
     /** 앞에서부터 몇 개만 돌릴지. 첫 호출로 응답 형식을 확인할 때 1로 둔다. */
@@ -104,6 +111,10 @@ class TextPracticeAiEval {
             String base = previousTurns.isEmpty() ? question : previousTurns.getFirst().question();
             return Arrays.stream(ExperienceQuestion.values()).filter(preset -> preset.content().equals(base))
                     .map(ExperienceQuestion::guide).findFirst().orElse(null);
+        }
+
+        FeedbackInput feedbackInput() {
+            return new FeedbackInput(question, answer, previousSuggestion, csQuestion(), previousTurns, projectGuide());
         }
 
         FollowUpInput followUp(GeneratedFeedback feedback) {
@@ -165,8 +176,11 @@ class TextPracticeAiEval {
             QuestionBankEval.evaluate(MODELS, EXECUTE, LIMIT, DELAY_MILLIS);
             return;
         }
-        assertThat(suite).isEqualTo("conversation");
-        List<EvalCase> cases = loadCases();
+        assertThat(WORKERS).isBetween(1, 8);
+        assertThat(suite).isIn("conversation", "depth");
+        List<EvalCase> cases = suite.equals("depth")
+                ? AnswerDepthCases.load(System.getProperty("eval.ids", ""), LIMIT) : loadCases();
+        System.out.printf("[계획] %s 평가, 작업자 %d개, 가상 답변 %d개%n", suite, WORKERS, cases.size());
         long csCases = cases.stream().filter(item -> item.csQuestion() != null).count();
         int requests = MODELS.size() * cases.size() * 2;
         long input = cases.size() * 2L * INPUT_PER_REQUEST;
@@ -195,82 +209,115 @@ class TextPracticeAiEval {
 
     private String evaluateModel(String model, List<EvalCase> cases) throws Exception {
         List<LlmCall> calls = Collections.synchronizedList(new ArrayList<>());
+        var delegate = clientFor(model, calls);
+        List<CaseResult> results = runCases(cases, delegate, WORKERS, DELAY_MILLIS);
+        int feedbackPass = (int) results.stream().filter(CaseResult::feedbackPass).count();
+        int followUpCases = (int) results.stream().filter(CaseResult::followUpRequested).count();
+        int followUpPass = (int) results.stream().filter(CaseResult::followUpPass).count();
+        StringBuilder report = new StringBuilder(summary(model, cases.size(), feedbackPass, followUpCases,
+                followUpPass, calls));
+        if (System.getProperty("eval.suite", "").equals("depth")) {
+            report.append(AnswerDepthCases.summary(results));
+        }
+        report.append("\n## 사례별 결과\n");
+        results.forEach(result -> report.append(result.detail()));
+        return report.toString();
+    }
+
+    static List<CaseResult> runCases(List<EvalCase> cases, StructuredLlmClient delegate, int workers, long delay)
+            throws InterruptedException, ExecutionException {
+        List<Future<CaseResult>> pending = new ArrayList<>();
+        try (var executor = Executors.newFixedThreadPool(workers)) {
+            var completed = new ExecutorCompletionService<CaseResult>(executor);
+            try {
+                for (EvalCase example : cases) {
+                    if (pending.size() >= workers) {
+                        completed.take().get();
+                    }
+                    pending.add(completed.submit(() -> evaluateCase(example, delegate, delay)));
+                }
+                for (int i = 0; i < Math.min(workers, cases.size()); i++) {
+                    completed.take().get();
+                }
+                return pending.stream().map(Future::resultNow).toList();
+            } finally {
+                executor.shutdownNow();
+            }
+        }
+    }
+
+    record CaseResult(String id, boolean feedbackPass, boolean followUpRequested, boolean followUpPass, String detail) {
+    }
+
+    static CaseResult evaluateCase(EvalCase evalCase, StructuredLlmClient delegate, long delay)
+            throws InterruptedException {
         StringBuilder detail = new StringBuilder();
-        ReviewClient client = new ReviewClient(clientFor(model, calls), detail);
+        ReviewClient client = new ReviewClient(delegate, detail);
         LlmFeedbackGenerator feedbackGenerator = new LlmFeedbackGenerator(client);
         LlmFollowUpQuestionGenerator followUpGenerator = new LlmFollowUpQuestionGenerator(client);
 
-        int feedbackPass = 0;
-        int followUpPass = 0;
-        int followUpCases = 0;
-        for (EvalCase evalCase : cases) {
-            detail.append("\n### ").append(evalCase.id()).append("\n\n")
-                    .append("- 직접 확인할 점: ").append(evalCase.note()).append('\n');
-            if (evalCase.csQuestion() != null) {
-                detail.append("- 기본 개념: ").append(evalCase.csQuestion().key()).append(" — ")
-                        .append(evalCase.csQuestion().checkpoints()).append('\n');
-            }
-            for (Turn turn : evalCase.previousTurns()) {
-                detail.append("- 이전 문답: ").append(turn.question()).append(" → ").append(turn.answer()).append('\n');
-            }
-            detail.append("- 질문: ").append(evalCase.question()).append('\n')
-                    .append("- 답변: ").append(evalCase.answer()).append('\n');
-            if (evalCase.previousSuggestion() != null) {
-                detail.append("- 직전 개선점: ").append(evalCase.previousSuggestion()).append('\n');
-            }
-            detail.append("- 기대 기준: ").append(evalCase.expectedFocus()).append('\n');
-            if (evalCase.expectedNextStep() != null) {
-                detail.append("- 기대한 진행 방향은 ").append(evalCase.expectedNextStep()).append('\n');
-            }
-            detail.append('\n');
-
-            List<String> problems = new ArrayList<>();
-            GeneratedFeedback feedback = null;
-            try {
-                feedback = withRetry(() -> feedbackGenerator.generate(
-                        new FeedbackInput(evalCase.question(), evalCase.answer(), evalCase.previousSuggestion(),
-                                evalCase.csQuestion(), evalCase.previousTurns(), evalCase.projectGuide())));
-                problems.addAll(checkFeedback(evalCase, feedback));
-                detail.append("**피드백** `").append(feedback.generator()).append("` ")
-                        .append(feedback.suggestionFocus()).append("\n\n")
-                        .append("- 검증 후 적용한 진행 방향은 ").append(feedback.nextStep()).append('\n')
-                        .append("- 관찰: ").append(feedback.observation()).append('\n')
-                        .append("- 바꿔 볼 한 가지: ").append(feedback.suggestion()).append('\n');
-                if (feedback.previousReview() != null) {
-                    detail.append("- 지난 개선점: ").append(feedback.previousReview()).append('\n');
-                }
-            } catch (AiGenerationException ex) {
-                problems.add("생성 실패 " + ex.getErrorType());
-            }
-            feedbackPass += problems.isEmpty() ? 1 : 0;
-            detail.append("- 자동 검사: ").append(problems.isEmpty() ? "통과" : String.join(", ", problems)).append("\n\n");
-            Thread.sleep(DELAY_MILLIS);
-
-            if (feedback == null) {
-                detail.append("피드백이 없어 꼬리질문을 요청하지 않았다.\n");
-                continue;
-            }
-            if (feedback.nextStep() == InterviewStep.NEXT_TOPIC) {
-                detail.append("다음 주제를 추천받은 사용자가 같은 주제의 심화 질문을 선택했다고 가정한다.\n\n");
-            }
-            followUpCases++;
-            List<String> followUpProblems = new ArrayList<>();
-            try {
-                FollowUpInput input = evalCase.followUp(feedback);
-                GeneratedQuestion question = withRetry(() -> followUpGenerator.generate(input));
-                followUpProblems.addAll(checkFollowUp(evalCase, question.content(), client.route));
-                detail.append("**꼬리질문** `").append(question.generator()).append("` ")
-                        .append(question.content()).append('\n');
-            } catch (AiGenerationException ex) {
-                followUpProblems.add("생성 실패 " + ex.getErrorType());
-            }
-            followUpPass += followUpProblems.isEmpty() ? 1 : 0;
-            detail.append("- 자동 검사: ")
-                    .append(followUpProblems.isEmpty() ? "통과" : String.join(", ", followUpProblems)).append('\n');
-            Thread.sleep(DELAY_MILLIS);
+        detail.append("\n### ").append(evalCase.id()).append("\n\n")
+                .append("- 직접 확인할 점: ").append(evalCase.note()).append('\n');
+        if (evalCase.csQuestion() != null) {
+            detail.append("- 기본 개념: ").append(evalCase.csQuestion().key()).append(" — ")
+                    .append(evalCase.csQuestion().checkpoints()).append('\n');
         }
-        return summary(model, cases.size(), feedbackPass, followUpCases, followUpPass, calls)
-                + "\n## 사례별 결과\n" + detail;
+        for (Turn turn : evalCase.previousTurns()) {
+            detail.append("- 이전 문답: ").append(turn.question()).append(" → ").append(turn.answer()).append('\n');
+        }
+        detail.append("- 질문: ").append(evalCase.question()).append('\n')
+                .append("- 답변: ").append(evalCase.answer()).append('\n');
+        if (evalCase.previousSuggestion() != null) {
+            detail.append("- 직전 개선점: ").append(evalCase.previousSuggestion()).append('\n');
+        }
+        detail.append("- 기대 기준: ").append(evalCase.expectedFocus()).append('\n');
+        if (evalCase.expectedNextStep() != null) {
+            detail.append("- 기대한 진행 방향은 ").append(evalCase.expectedNextStep()).append('\n');
+        }
+        if (evalCase.expectedRoute() != null) {
+            detail.append("- 기대한 질문 관점은 ").append(evalCase.expectedRoute()).append('\n');
+        }
+        detail.append('\n');
+        List<String> problems = new ArrayList<>();
+        GeneratedFeedback feedback = null;
+        try {
+            feedback = withRetry(() -> feedbackGenerator.generate(evalCase.feedbackInput()));
+            problems.addAll(checkFeedback(evalCase, feedback));
+            detail.append("**피드백** `").append(feedback.generator()).append("` ")
+                    .append(feedback.suggestionFocus()).append("\n\n")
+                    .append("- 검증 후 적용한 진행 방향은 ").append(feedback.nextStep()).append('\n')
+                    .append("- 관찰: ").append(feedback.observation()).append('\n')
+                    .append("- 바꿔 볼 한 가지: ").append(feedback.suggestion()).append('\n');
+            if (feedback.previousReview() != null) {
+                detail.append("- 지난 개선점: ").append(feedback.previousReview()).append('\n');
+            }
+        } catch (AiGenerationException ex) {
+            problems.add("생성 실패 " + ex.getErrorType());
+        }
+        detail.append("- 자동 검사: ").append(problems.isEmpty() ? "통과" : String.join(", ", problems)).append("\n\n");
+        Thread.sleep(delay);
+
+        if (feedback == null) {
+            detail.append("피드백이 없어 꼬리질문을 요청하지 않았다.\n");
+            return new CaseResult(evalCase.id(), false, false, false, detail.toString());
+        }
+        if (feedback.nextStep() == InterviewStep.NEXT_TOPIC) {
+            detail.append("다음 주제를 추천받은 사용자가 같은 주제의 심화 질문을 선택했다고 가정한다.\n\n");
+        }
+        List<String> followUpProblems = new ArrayList<>();
+        try {
+            FollowUpInput input = evalCase.followUp(feedback);
+            GeneratedQuestion question = withRetry(() -> followUpGenerator.generate(input));
+            followUpProblems.addAll(checkFollowUp(evalCase, question.content(), client.route));
+            detail.append("**꼬리질문** `").append(question.generator()).append("` ")
+                    .append(question.content()).append('\n');
+        } catch (AiGenerationException ex) {
+            followUpProblems.add("생성 실패 " + ex.getErrorType());
+        }
+        detail.append("- 자동 검사: ")
+                .append(followUpProblems.isEmpty() ? "통과" : String.join(", ", followUpProblems)).append('\n');
+        Thread.sleep(delay);
+        return new CaseResult(evalCase.id(), problems.isEmpty(), true, followUpProblems.isEmpty(), detail.toString());
     }
 
     /**
@@ -359,15 +406,17 @@ class TextPracticeAiEval {
             double avgThought = ok.stream().mapToInt(LlmCall::thoughtTokens).average().orElse(0);
             long failed = calls.stream().filter(call -> call.purpose().equals(purpose)
                     && !call.status().equals("completed")).count();
+            long billableOutput = Math.round(model.startsWith("gpt-") ? avgOut : avgOut + avgThought);
             table.append("| %s | %d / %d | %d / %d / %d ms | %.0f / %.0f / %.0f | $%.5f |%n".formatted(purpose,
                     ok.size(), ok.size() + failed, percentile(latencies, 0.5), percentile(latencies, 0.95),
                     latencies.isEmpty() ? 0 : latencies.getLast(), avgIn, avgOut, avgThought,
-                    cost(model, Math.round(avgIn), Math.round(model.startsWith("gpt-") ? avgOut : avgOut + avgThought))));
+                    cost(model, Math.round(avgIn), billableOutput)));
         }
+        var errors = calls.stream().map(LlmCall::status).filter(status -> !status.equals("completed")).toList();
         return """
                 # %s 평가 (%s)
 
-                예시 %d개를 생각 깊이 %s, 요청 간격 %dms로 순차 평가했다. 실제 생성기 버전은 사례별로 표시한다.
+                예시 %d개를 생각 깊이 %s, 작업자 %d개, 작업자별 요청 간격 %dms로 평가했다. 실제 생성기 버전은 사례별로 표시한다.
                 피드백 생성에 성공한 사례만 꼬리질문을 요청했다. 진행 방향은 기대값을 지정한 사례에서만 검증 후 적용한 값과 비교했다.
                 꼬리질문은 형식과 지정한 사례의 관점을 확인했다. 설명이 실제로 달라졌는지와 질문이 적절한지는 문답과 두 근거를 함께 읽고 판단한다.
 
@@ -380,9 +429,8 @@ class TextPracticeAiEval {
                 오류: %s
 
                 비용은 표준 등급 단가 기준이다. OpenAI는 출력 토큰(추론 포함), Gemini는 출력+생각 토큰으로 계산한다.
-                """.formatted(model, Instant.now(), cases, THINKING, DELAY_MILLIS, feedbackPass, cases, followUpPass,
-                followUpCases, table, calls.stream().map(LlmCall::status).filter(status -> !status.equals("completed"))
-                        .toList());
+                """.formatted(model, Instant.now(), cases, THINKING, WORKERS, DELAY_MILLIS, feedbackPass, cases,
+                followUpPass, followUpCases, table, errors);
     }
 
     private static long percentile(List<Long> sorted, double p) {
@@ -413,7 +461,7 @@ class TextPracticeAiEval {
         return select(all, EvalCase::id, System.getProperty("eval.ids", ""), LIMIT);
     }
 
-    /** 두 평가 모두 지정한 ID를 전부 확인한 뒤 개수 제한을 적용한다. */
+    /** 모든 평가에서 지정한 ID를 전부 확인한 뒤 개수 제한을 적용한다. */
     static <T> List<T> select(List<T> items, Function<T, String> id, String ids, int limit) {
         assertThat(items).extracting(id).doesNotHaveDuplicates();
         if (!ids.isBlank()) {
