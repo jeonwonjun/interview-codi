@@ -11,8 +11,8 @@ import tools.jackson.databind.json.JsonMapper;
 /** 현재 답변의 피드백과 대화를 이어 가는 방법을 같은 요청에서 판단한다. */
 public class LlmFeedbackGenerator implements FeedbackGenerator {
 
-    static final String PROMPT = "feedback-v4";
-    private static final String CS_PROMPT = "cs-feedback-v3";
+    static final String PROMPT = "feedback-v5";
+    private static final String CS_PROMPT = "cs-feedback-v4";
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Set<String> FOCUSES = Set.of("ACCURACY", "ANSWER", "EVIDENCE", "ORDER");
     private static final int MAX_OUTPUT_TOKENS = 2_048;
@@ -33,7 +33,7 @@ public class LlmFeedbackGenerator implements FeedbackGenerator {
                     "nextStep", "priorEvidence", "evidence"),
             "additionalProperties", false);
 
-    private static final String INTERVIEW_STEP = PromptLoader.load("interview-step-v1");
+    private static final String INTERVIEW_STEP = PromptLoader.load("interview-step-v2");
     private static final String PROJECT_INSTRUCTION = PromptLoader.load(PROMPT) + "\n" + INTERVIEW_STEP;
     private static final String CS_INSTRUCTION = PromptLoader.load(CS_PROMPT) + "\n" + INTERVIEW_STEP;
 

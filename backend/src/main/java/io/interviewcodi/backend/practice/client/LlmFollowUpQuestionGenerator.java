@@ -10,7 +10,7 @@ import tools.jackson.databind.json.JsonMapper;
 /** 답변 속 근거를 확인하고 이번 면접에서 아직 하지 않은 질문 하나를 남긴다. */
 public class LlmFollowUpQuestionGenerator implements FollowUpQuestionGenerator {
 
-    static final String PROMPT = "follow-up-v6";
+    static final String PROMPT = "follow-up-v7";
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final int MAX_OUTPUT_TOKENS = 1_024;
     private static final int MAX_PROMPT_QUESTIONS = 16;
@@ -46,12 +46,32 @@ public class LlmFollowUpQuestionGenerator implements FollowUpQuestionGenerator {
         if (input.nextStep() == InterviewStep.CLARIFY_CHANGE) {
             return List.of("RECONCILE");
         }
+        if (input.nextStep() == InterviewStep.NEXT_TOPIC) {
+            return List.of(input.csQuestion() == null ? "TRADEOFF" : "EDGE_CASE");
+        }
+        if (needsBasicProbe(input)) {
+            return List.of("CLARIFY", "MECHANISM");
+        }
         return input.csQuestion() == null ? PROJECT : CS;
+    }
+
+    private static boolean needsBasicProbe(FollowUpInput input) {
+        return input.csQuestion() != null && input.nextStep() == InterviewStep.PROBE
+                && input.previousTurns().isEmpty() && input.question().equals(input.csQuestion().content())
+                && ("EVIDENCE".equals(input.suggestionFocus()) || "ANSWER".equals(input.suggestionFocus()));
     }
 
     private static String prompt(FollowUpInput input) {
         List<String> asked = input.askedQuestions();
         int from = Math.max(0, asked.size() - MAX_PROMPT_QUESTIONS);
+        // 첫 답변의 빈 부분을 물을 때 해설과 심화 예시가 질문에 정답으로 섞이지 않도록 분리한다.
+        if (needsBasicProbe(input)) {
+            return JSON.writeValueAsString(Map.of(
+                    "question", input.question(), "answer", input.answer(),
+                    "askedQuestions", asked.subList(from, asked.size()), "previousTurns", input.previousTurns(),
+                    "suggestionFocus", input.suggestionFocus(), "nextStep", input.nextStep(),
+                    "csQuestion", Map.of("key", input.csQuestion().key(), "content", input.csQuestion().content())));
+        }
         return JSON.writeValueAsString(new FollowUpInput(input.question(), input.answer(),
                 asked.subList(from, asked.size()), input.previousTurns(), input.suggestionFocus(), input.csQuestion(),
                 input.nextStep(), input.projectGuide()));

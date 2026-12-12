@@ -34,9 +34,44 @@ class AdaptiveInterviewTest {
         var result = generator.generate(csInput());
 
         assertThat(result.content()).isEqualTo(QUESTION);
-        assertThat(result.generator()).isEqualTo("model/follow-up-v6");
+        assertThat(result.generator()).isEqualTo("model/follow-up-v7");
         assertThat(client.input).contains("인덱스", "이전 설명", "EVIDENCE", INDEX.checkpoints().getFirst());
         assertThat(client.routes()).contains("APPLY", "MECHANISM", "EDGE_CASE").doesNotContain("ROLE");
+    }
+
+    @Test
+    @DisplayName("CS 첫 답변이 불완전하면 해설과 예시를 숨기고 뜻이나 동작 원리만 묻는다")
+    void withholdsSolutionsForIncompleteAnswers() {
+        for (String focus : List.of("EVIDENCE", "ANSWER")) {
+            var input = new FollowUpInput(INDEX.content(), ANSWER, List.of(INDEX.content()), List.of(), focus,
+                    INDEX, InterviewStep.PROBE);
+            client.respond("MECHANISM", "범위", "살펴볼 범위를 어떻게 좁힐 수 있을까요?");
+
+            generator.generate(input);
+
+            assertThat(client.input).contains(INDEX.content(), INDEX.key(), ANSWER, focus)
+                    .doesNotContain("checkpoints", "misconception", "probe", INDEX.checkpoints().getFirst(),
+                            INDEX.probe(), INDEX.misconception());
+            assertThat(client.routes()).contains("CLARIFY", "MECHANISM").doesNotContain("APPLY", "EDGE_CASE");
+            client.respond("EDGE_CASE", "범위", QUESTION);
+            assertThatThrownBy(() -> generator.generate(input)).isInstanceOf(AiGenerationException.class);
+        }
+    }
+
+    @Test
+    @DisplayName("오개념을 바로잡을 때와 기본 설명을 마친 뒤에는 문항 기준을 계속 참고한다")
+    void retainsReferenceWhenUseful() {
+        var mistake = new FollowUpInput(INDEX.content(), "항상 빨라요.", List.of(), List.of(), "ACCURACY",
+                INDEX, InterviewStep.PROBE);
+        client.respond("CLARIFY", "항상", QUESTION);
+        generator.generate(mistake);
+        assertThat(client.input).contains(INDEX.misconception());
+
+        var correct = new FollowUpInput(INDEX.content(), ANSWER, List.of(), List.of(), null, INDEX,
+                InterviewStep.PROBE);
+        client.respond("APPLY", "범위", "주문 번호를 하나 찾을 때는 어떤 순서로 읽을까요?");
+        generator.generate(correct);
+        assertThat(client.input).contains(INDEX.checkpoints().getFirst(), INDEX.probe());
     }
 
     @Test
@@ -83,7 +118,7 @@ class AdaptiveInterviewTest {
         assertThat(client.input).contains(INDEX.content(), INDEX.checkpoints().getLast(), "탐색 원리를 말해 보세요.");
         assertThat(client.instructions).contains("CS 면접");
         assertThat(result.previousReview()).isEqualTo("원리를 덧붙였어요.");
-        assertThat(result.generator()).endsWith("/cs-feedback-v3");
+        assertThat(result.generator()).endsWith("/cs-feedback-v4");
     }
 
     @Test
@@ -161,7 +196,15 @@ class AdaptiveInterviewTest {
                 result.nextStep());
         assertThat(generator.generate(followUp).content()).isEqualTo(QUESTION);
         assertThat(client.input).contains("NEXT_TOPIC", INDEX.key());
-        assertThat(client.routes()).doesNotContain("RECONCILE");
+        assertThat(client.routes()).isEqualTo("[\"EDGE_CASE\"]");
+        client.respond("MECHANISM", "범위", QUESTION);
+        assertThatThrownBy(() -> generator.generate(followUp)).isInstanceOf(AiGenerationException.class);
+
+        var project = new FollowUpInput("무슨 일을 했나요?", "배포를 맡았습니다.", List.of(), List.of(), null,
+                null, InterviewStep.NEXT_TOPIC);
+        client.respond("TRADEOFF", "배포", "배포 중 접속이 끊기면 안 된다면 무엇을 바꾸시겠어요?");
+        generator.generate(project);
+        assertThat(client.routes()).isEqualTo("[\"TRADEOFF\"]");
     }
 
     private FollowUpInput csInput() {

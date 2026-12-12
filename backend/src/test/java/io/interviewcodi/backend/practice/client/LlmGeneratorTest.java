@@ -71,7 +71,7 @@ class LlmGeneratorTest {
 
         assertThat(feedback.suggestionFocus()).isEqualTo("EVIDENCE");
         assertThat(feedback.previousReview()).isNull();
-        assertThat(feedback.generator()).isEqualTo("gemini-3.8-flash/feedback-v4");
+        assertThat(feedback.generator()).isEqualTo("gemini-3.8-flash/feedback-v5");
         assertThat(calls).singleElement().satisfies(call -> {
             assertThat(call.inputTokens()).isEqualTo(812);
             assertThat(call.outputTokens()).isEqualTo(120);
@@ -184,7 +184,7 @@ class LlmGeneratorTest {
                 .generate(new FeedbackInput("질문", "검증을 맡았습니다.", null));
 
         assertThat(feedback.suggestion()).isNull();
-        assertThat(feedback.generator()).isEqualTo("gpt-6.1-terra/feedback-v4");
+        assertThat(feedback.generator()).isEqualTo("gpt-6.1-terra/feedback-v5");
         assertThat(calls).singleElement().satisfies(call -> {
             assertThat(call.outputTokens()).isEqualTo(260);
             assertThat(call.thoughtTokens()).isEqualTo(110);
