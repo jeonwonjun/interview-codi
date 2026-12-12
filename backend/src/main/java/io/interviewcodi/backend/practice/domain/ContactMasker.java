@@ -3,7 +3,7 @@ package io.interviewcodi.backend.practice.domain;
 import java.util.regex.Pattern;
 
 /**
- * 이력서 본문을 AI에 보내기 전에 이메일·전화번호를 가린다. DB에는 원문을 두고, AI로 가는 길에서만 쓴다.
+ * 이력서 본문과 답변을 AI에 보내기 전에 이메일·전화번호를 가린다. DB에는 원문을 두고, AI로 가는 길에서만 쓴다.
  * <p>
  * 이름·학교·주소는 정해진 형태가 없어 규칙으로 찾지 않는다. 입력 화면의 안내로 보완한다.
  */

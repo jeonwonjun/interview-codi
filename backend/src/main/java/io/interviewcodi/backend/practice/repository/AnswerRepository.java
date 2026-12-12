@@ -1,6 +1,7 @@
 package io.interviewcodi.backend.practice.repository;
 
 import io.interviewcodi.backend.practice.domain.InputMode;
+import io.interviewcodi.backend.practice.domain.InterviewStep;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -178,6 +179,77 @@ public class AnswerRepository {
                 .param("userId", userId)
                 .query(Long.class)
                 .optional();
+    }
+
+    /** 재답변이 제출되면 이전 시도의 최신 교정본도 꼬리질문의 출발점으로 쓸 수 없다. */
+    public boolean isLatestAttempt(long revisionId) {
+        return jdbcClient.sql("""
+                        select exists (
+                            select 1 from answer_revisions r
+                            join answers a on a.id = r.answer_id and a.deleted_at is null
+                            where r.id = :revisionId and r.deleted_at is null
+                              and not exists (
+                                  select 1 from answers newer
+                                  where newer.question_id = a.question_id and newer.attempt_no > a.attempt_no
+                                    and newer.deleted_at is null))
+                        """)
+                .param("revisionId", revisionId)
+                .query(Boolean.class)
+                .single();
+    }
+
+    /** 현재 질문 또는 그 꼬리질문을 시작한 원 질문. 다음 기본 질문을 넘겨받으면 앞선 대화와 분리한다. */
+    public InterviewSource findInterviewSource(long revisionId) {
+        return jdbcClient.sql("""
+                        select p.cs_topic, base.preset_key, base.order_no as start_order, q.order_no as current_order,
+                               f.suggestion_focus, coalesce(f.next_step, 'PROBE') as next_step
+                        from answer_revisions r
+                        join answers a on a.id = r.answer_id and a.deleted_at is null
+                        join questions q on q.id = a.question_id and q.deleted_at is null
+                        join practices p on p.id = q.practice_id and p.deleted_at is null
+                        join lateral (
+                            select preset_key, order_no from questions
+                            where practice_id = p.id and order_no <= q.order_no
+                              and source_kind <> 'FOLLOW_UP' and deleted_at is null
+                            order by order_no desc limit 1) base on true
+                        left join feedback f on f.answer_revision_id = r.id and f.deleted_at is null
+                        where r.id = :revisionId and r.deleted_at is null
+                        """)
+                .param("revisionId", revisionId)
+                .query(InterviewSource.class)
+                .single();
+    }
+
+    /** 같은 주제의 최근 문답만 읽는다. 이전 시도나 수정 전 본문은 보내지 않는다. */
+    public List<PreviousTurn> findPreviousTurns(long practiceId, InterviewSource source) {
+        return jdbcClient.sql("""
+                        select q.content as question, r.content as answer
+                        from questions q
+                        join lateral (
+                            select id from answers
+                            where question_id = q.id and deleted_at is null
+                            order by attempt_no desc limit 1) a on true
+                        join lateral (
+                            select content from answer_revisions
+                            where answer_id = a.id and deleted_at is null
+                            order by revision_no desc limit 1) r on true
+                        where q.practice_id = :practiceId and q.deleted_at is null and q.skipped_at is null
+                          and q.order_no >= :first and q.order_no < :current
+                        order by q.order_no desc limit 4
+                        """)
+                .param("practiceId", practiceId)
+                .param("first", source.startOrder())
+                .param("current", source.currentOrder())
+                .query(PreviousTurn.class)
+                .list()
+                .reversed();
+    }
+
+    public record InterviewSource(String csTopic, String presetKey, int startOrder, int currentOrder,
+                                  String suggestionFocus, InterviewStep nextStep) {
+    }
+
+    public record PreviousTurn(String question, String answer) {
     }
 
     /** 꼬리질문 생성 입력과 반영 확인에 쓰는 버전의 질문·본문. */

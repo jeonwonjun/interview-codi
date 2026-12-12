@@ -1,5 +1,6 @@
 package io.interviewcodi.backend.practice.repository;
 
+import io.interviewcodi.backend.practice.domain.CsTopic;
 import io.interviewcodi.backend.practice.domain.PracticeStatus;
 import io.interviewcodi.backend.practice.domain.StartMode;
 import java.time.OffsetDateTime;
@@ -29,6 +30,19 @@ public class PracticeRepository {
                 .single();
     }
 
+    /** CS 기본 연습. 주제는 생성 시 정하고 이후 바꾸지 않는다. */
+    public long insertCs(long userId, CsTopic topic) {
+        return jdbcClient.sql("""
+                        insert into practices (user_id, start_mode, cs_topic)
+                        values (:userId, 'CS', :csTopic)
+                        returning id
+                        """)
+                .param("userId", userId)
+                .param("csTopic", topic.name())
+                .query(Long.class)
+                .single();
+    }
+
     /** 이력서 연습. 경험이 그 이력서의 것인지는 복합 외래 키가 확인한다. */
     public long insertResume(long userId, long resumeId, long resumeExperienceId) {
         return jdbcClient.sql("""
@@ -50,7 +64,7 @@ public class PracticeRepository {
      */
     public Optional<LockedOwnPractice> lockForOwner(long practiceId, long userId) {
         return jdbcClient.sql("""
-                        select status, resume_id, resume_experience_id
+                        select status, resume_id, resume_experience_id, cs_topic
                         from practices
                         where id = :practiceId and user_id = :userId and deleted_at is null
                         for update
@@ -63,7 +77,8 @@ public class PracticeRepository {
 
     public Optional<PracticeRow> findForOwner(long practiceId, long userId) {
         return jdbcClient.sql("""
-                        select id, start_mode, status, created_at, completed_at, resume_id, resume_experience_id
+                        select id, start_mode, status, created_at, completed_at, resume_id, resume_experience_id,
+                               cs_topic
                         from practices
                         where id = :practiceId and user_id = :userId and deleted_at is null
                         """)
@@ -75,7 +90,7 @@ public class PracticeRepository {
 
     public List<PracticeSummaryRow> findSummaries(long userId) {
         return jdbcClient.sql("""
-                        select p.id, p.start_mode, p.status, p.created_at, p.completed_at,
+                        select p.id, p.start_mode, p.status, p.created_at, p.completed_at, p.cs_topic,
                                (select count(*) from questions q
                                 where q.practice_id = p.id and q.deleted_at is null) as question_count,
                                (select count(*) from answers a
@@ -86,7 +101,10 @@ public class PracticeRepository {
                                 join questions q on q.id = a.question_id
                                 where q.practice_id = p.id and q.deleted_at is null and a.deleted_at is null)
                                        as last_answered_at,
-                               coalesce(r.deleted_at is not null, false) as resume_deleted
+                               r.deleted_at is not null as resume_deleted,
+                               (select left(q.content, 100) from questions q
+                                where q.practice_id = p.id and q.deleted_at is null
+                                order by q.order_no limit 1) as first_question
                         from practices p
                         left join resumes r on r.id = p.resume_id
                         where p.user_id = :userId and p.deleted_at is null
@@ -142,16 +160,16 @@ public class PracticeRepository {
     }
 
     public record PracticeRow(long id, StartMode startMode, PracticeStatus status, OffsetDateTime createdAt,
-                       OffsetDateTime completedAt, Long resumeId, Long resumeExperienceId) {
+                              OffsetDateTime completedAt, Long resumeId, Long resumeExperienceId, String csTopic) {
     }
 
     /** @param resumeId 이력서 연습이 아니면 null */
-    public record LockedOwnPractice(PracticeStatus status, Long resumeId, Long resumeExperienceId) {
+    public record LockedOwnPractice(PracticeStatus status, Long resumeId, Long resumeExperienceId, CsTopic csTopic) {
     }
 
     public record PracticeSummaryRow(long id, StartMode startMode, PracticeStatus status, OffsetDateTime createdAt,
-                              OffsetDateTime completedAt, int questionCount, int answerCount,
-                              OffsetDateTime lastAnsweredAt, boolean resumeDeleted) {
+                                     OffsetDateTime completedAt, String csTopic, int questionCount, int answerCount,
+                                     OffsetDateTime lastAnsweredAt, boolean resumeDeleted, String firstQuestion) {
     }
 
     public record LockedPractice(PracticeStatus status, boolean deleted, Long resumeId) {

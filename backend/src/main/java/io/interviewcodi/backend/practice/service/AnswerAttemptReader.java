@@ -84,7 +84,7 @@ class AnswerAttemptReader {
                             : null,
                     feedback == null ? null : new FeedbackResponse(feedback.id(), feedback.answerRevisionId(),
                             feedback.observation(), feedback.suggestion(), feedback.suggestionFocus(),
-                            feedback.previousReview()),
+                            feedback.previousReview(), feedback.nextStep().name()),
                     request == null ? null : new AiRequestResponse(request.id(), request.status().name()),
                     recording == null ? null : new RecordingResponse(recording.id(), recording.durationMs()),
                     transcribe == null ? null : new AiRequestResponse(transcribe.id(), transcribe.status().name()));

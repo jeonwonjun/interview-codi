@@ -3,6 +3,9 @@ package io.interviewcodi.backend.practice.service;
 import io.interviewcodi.backend.common.error.BusinessException;
 import io.interviewcodi.backend.common.error.ErrorCode;
 import io.interviewcodi.backend.practice.domain.AiRequestKind;
+import io.interviewcodi.backend.practice.domain.CsQuestionCatalog;
+import io.interviewcodi.backend.practice.domain.CsQuestionSelector;
+import io.interviewcodi.backend.practice.domain.CsTopic;
 import io.interviewcodi.backend.practice.domain.DiscardReason;
 import io.interviewcodi.backend.practice.domain.ExperienceQuestion;
 import io.interviewcodi.backend.practice.domain.PracticeStatus;
@@ -18,6 +21,7 @@ import io.interviewcodi.backend.practice.dto.QuestionResponse;
 import io.interviewcodi.backend.practice.repository.AiRequestRepository;
 import io.interviewcodi.backend.practice.repository.PracticeRepository;
 import io.interviewcodi.backend.practice.repository.PracticeRepository.PracticeRow;
+import io.interviewcodi.backend.practice.repository.PracticeRepository.PracticeSummaryRow;
 import io.interviewcodi.backend.practice.repository.QuestionRepository;
 import io.interviewcodi.backend.practice.repository.QuestionRepository.QuestionRow;
 import io.interviewcodi.backend.practice.repository.ResumeRepository;
@@ -27,6 +31,7 @@ import io.interviewcodi.backend.practice.service.PracticeLocker.ProgressLock;
 import io.interviewcodi.backend.user.service.UserAccountService;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -63,19 +68,40 @@ public class PracticeService {
      * <ul>
      * <li>{@code EXPERIENCE}: 첫 고정 질문</li>
      * <li>{@code RESUME}: 고른 경험의 1번 이력서 질문. 인용문을 질문에 복사한다.</li>
+     * <li>{@code CS}: 고른 주제의 기본 면접 질문 하나</li>
      * </ul>
      */
     @Transactional
     public long create(long userId, CreatePracticeRequest request) {
         userAccountService.lockActiveUser(userId);
         if (StartMode.EXPERIENCE.name().equals(request.startMode())) {
+            if (request.csTopic() != null) {
+                throw new BusinessException(ErrorCode.INVALID_REQUEST);
+            }
             long practiceId = practiceRepository.insert(userId, StartMode.EXPERIENCE);
             List<String> recentKeys = questionRepository.findRecentExperienceKeys(userId);
             questionRepository.insertPreset(practiceId, 1, ExperienceQuestion.first(recentKeys));
             return practiceId;
         }
         if (StartMode.RESUME.name().equals(request.startMode())) {
+            if (request.csTopic() != null) {
+                throw new BusinessException(ErrorCode.INVALID_REQUEST);
+            }
             return createFromResume(userId, request.resumeId(), request.experienceId());
+        }
+        if (StartMode.CS.name().equals(request.startMode())) {
+            if (request.csTopic() == null || request.resumeId() != null || request.experienceId() != null) {
+                throw new BusinessException(ErrorCode.INVALID_REQUEST);
+            }
+            CsTopic topic;
+            try {
+                topic = CsTopic.valueOf(request.csTopic());
+            } catch (IllegalArgumentException exception) {
+                throw new BusinessException(ErrorCode.INVALID_REQUEST);
+            }
+            long practiceId = practiceRepository.insertCs(userId, topic);
+            questionRepository.insertCsPreset(practiceId, 1, CsQuestionSelector.randomFirst(topic));
+            return practiceId;
         }
         throw new BusinessException(ErrorCode.UNSUPPORTED_START_MODE);
     }
@@ -101,12 +127,16 @@ public class PracticeService {
     @Transactional(readOnly = true)
     public PracticeListResponse list(long userId) {
         List<PracticeSummaryResponse> items = practiceRepository.findSummaries(userId).stream()
-                .map(row -> new PracticeSummaryResponse(row.id(), row.startMode().name(), row.status().name(),
-                        row.createdAt(), row.completedAt(), row.questionCount(), row.answerCount(),
-                        row.lastAnsweredAt(),
-                        row.status() == PracticeStatus.IN_PROGRESS && !row.resumeDeleted()))
+                .map(PracticeService::toSummary)
                 .toList();
         return new PracticeListResponse(items);
+    }
+
+    private static PracticeSummaryResponse toSummary(PracticeSummaryRow row) {
+        String reason = readOnlyReason(row.status(), row.resumeDeleted());
+        return new PracticeSummaryResponse(row.id(), row.startMode().name(), row.csTopic(), row.status().name(),
+                row.createdAt(), row.completedAt(), row.questionCount(), row.answerCount(), row.lastAnsweredAt(),
+                reason == null, reason, row.firstQuestion());
     }
 
     /** 여러 조회를 하나의 스냅샷에서 읽도록 읽기 트랜잭션으로 묶는다. */
@@ -127,21 +157,32 @@ public class PracticeService {
 
         PracticeResumeResponse resume = practice.resumeId() == null ? null
                 : toResponse(resumeRepository.findPracticeResume(practice.resumeId(), practice.resumeExperienceId()));
-        String readOnlyReason = readOnlyReason(practice.status(), resume);
-        return new PracticeResponse(practice.id(), practice.startMode().name(), practice.status().name(),
-                practice.createdAt(), practice.completedAt(), readOnlyReason == null, readOnlyReason, resume,
-                questionResponses,
+        String readOnlyReason = readOnlyReason(practice.status(), resume != null && resume.deleted());
+        boolean canProceed = readOnlyReason == null;
+        return new PracticeResponse(practice.id(), practice.startMode().name(), practice.csTopic(),
+                practice.status().name(), practice.createdAt(), practice.completedAt(), canProceed,
+                canProceed && hasNextTopic(practice, questions), readOnlyReason, resume, questionResponses,
                 aiRequestRepository.findActiveFollowUp(practiceId)
                         .map(request -> new AiRequestResponse(request.id(), request.status().name()))
                         .orElse(null));
     }
 
+    private static boolean hasNextTopic(PracticeRow practice, List<QuestionRow> questions) {
+        List<String> usedKeys = questions.stream().map(QuestionRow::presetKey).filter(Objects::nonNull).toList();
+        if (practice.startMode() == StartMode.CS) {
+            return CsQuestionCatalog.forTopic(CsTopic.valueOf(practice.csTopic())).stream()
+                    .anyMatch(question -> !usedKeys.contains(question.key()));
+        }
+        // 이력서 연습에서는 같은 경험의 질문을 모두 사용한 뒤에만 일반 경험 질문을 소진할 수 있다.
+        return ExperienceQuestion.nextUnused(usedKeys).isPresent();
+    }
+
     /** 마친 연습은 {@code COMPLETED}, 이력서를 지운 연습은 {@code RESUME_DELETED}. 둘 다면 마친 쪽을 먼저 알린다. */
-    private static String readOnlyReason(PracticeStatus status, PracticeResumeResponse resume) {
+    private static String readOnlyReason(PracticeStatus status, boolean resumeDeleted) {
         if (status != PracticeStatus.IN_PROGRESS) {
             return status.name();
         }
-        if (resume != null && resume.deleted()) {
+        if (resumeDeleted) {
             return "RESUME_DELETED";
         }
         return null;

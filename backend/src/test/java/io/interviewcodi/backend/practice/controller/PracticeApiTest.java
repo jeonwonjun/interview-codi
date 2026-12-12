@@ -127,7 +127,35 @@ class PracticeApiTest {
                 .andExpect(jsonPath("$.items[0].questionCount").value(1))
                 .andExpect(jsonPath("$.items[0].answerCount").value(0))
                 .andExpect(jsonPath("$.items[0].lastAnsweredAt").isEmpty())
+                .andExpect(jsonPath("$.items[0].firstQuestion").value(ExperienceQuestion.HARDEST.content()))
+                .andExpect(jsonPath("$.items[0].readOnlyReason").isEmpty())
                 .andExpect(jsonPath("$.items[0].canProceed").value(true));
+    }
+
+    @Test
+    @DisplayName("목록에는 남은 첫 질문의 앞 100자만 보이고 지운 질문은 표시되지 않는다")
+    void previewsFirstVisibleQuestion() throws Exception {
+        long practiceId = createPractice(me);
+        long firstId = currentQuestionId(practiceId);
+        String prefix = "가".repeat(99) + "🌱";
+        jdbcClient.sql("update questions set content = :content where id = :id")
+                .param("content", prefix + "생략할 문장")
+                .param("id", firstId)
+                .update();
+        mockMvc.perform(write(post("/api/questions/{id}/skip", firstId), me))
+                .andExpect(status().is2xxSuccessful());
+        long secondId = currentQuestionId(practiceId);
+        String second = jdbcClient.sql("select content from questions where id = :id")
+                .param("id", secondId).query(String.class).single();
+
+        mockMvc.perform(get("/api/practices").cookie(me))
+                .andExpect(jsonPath("$.items[0].firstQuestion").value(prefix));
+        jdbcClient.sql("update questions set deleted_at = now() where id = :id").param("id", firstId).update();
+        mockMvc.perform(get("/api/practices").cookie(me))
+                .andExpect(jsonPath("$.items[0].firstQuestion").value(second));
+        jdbcClient.sql("update questions set deleted_at = now() where id = :id").param("id", secondId).update();
+        mockMvc.perform(get("/api/practices").cookie(me))
+                .andExpect(jsonPath("$.items[0].firstQuestion").isEmpty());
     }
 
     @Test
@@ -295,6 +323,9 @@ class PracticeApiTest {
                 .andReturn().getResponse().getContentAsString();
         String completedAt = JsonPath.read(completed, "$.completedAt");
 
+        mockMvc.perform(get("/api/practices").cookie(me))
+                .andExpect(jsonPath("$.items[0].canProceed").value(false))
+                .andExpect(jsonPath("$.items[0].readOnlyReason").value("COMPLETED"));
         mockMvc.perform(write(post("/api/practices/{id}/complete", practiceId), me))
                 .andExpect(jsonPath("$.completedAt").value(completedAt));
         mockMvc.perform(submit(questionId, UUID.randomUUID(), "또 답변", me))

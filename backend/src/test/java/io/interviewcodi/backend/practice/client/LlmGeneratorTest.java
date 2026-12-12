@@ -59,18 +59,19 @@ class LlmGeneratorTest {
                 .andExpect(jsonPath("$.model").value("gemini-3.8-flash"))
                 .andExpect(jsonPath("$.generation_config.thinking_level").value("low"))
                 .andExpect(jsonPath("$.response_format.mime_type").value("application/json"))
-                .andExpect(jsonPath("$.response_format.schema.required.length()").value(4))
-                .andExpect(jsonPath("$.input").value(org.hamcrest.Matchers.containsString("답변: 예약 기능을 맡았습니다.")))
+                .andExpect(jsonPath("$.response_format.schema.required.length()").value(7))
+                .andExpect(jsonPath("$.input").value(org.hamcrest.Matchers.containsString("\"answer\":\"예약 기능을 맡았습니다.\"")))
                 .andRespond(withSuccess(response("""
                         {"observation":"맡은 기능을 먼저 말했어요.","suggestion":"직접 한 일을 하나 덧붙여 보세요.",
-                         "suggestionFocus":"EVIDENCE","previousReview":null}"""), MediaType.APPLICATION_JSON));
+                         "suggestionFocus":"EVIDENCE","previousReview":null,
+                         "nextStep":"PROBE","priorEvidence":null,"evidence":null}"""), MediaType.APPLICATION_JSON));
 
         GeneratedFeedback feedback = new LlmFeedbackGenerator(client)
                 .generate(new FeedbackInput("맡은 기능을 설명해 주세요.", "예약 기능을 맡았습니다.", null));
 
         assertThat(feedback.suggestionFocus()).isEqualTo("EVIDENCE");
         assertThat(feedback.previousReview()).isNull();
-        assertThat(feedback.generator()).isEqualTo("gemini-3.8-flash/feedback-v1");
+        assertThat(feedback.generator()).isEqualTo("gemini-3.8-flash/feedback-v4");
         assertThat(calls).singleElement().satisfies(call -> {
             assertThat(call.inputTokens()).isEqualTo(812);
             assertThat(call.outputTokens()).isEqualTo(120);
@@ -83,7 +84,8 @@ class LlmGeneratorTest {
     @DisplayName("개선점과 기준 중 하나만 있는 응답은 잘못된 출력으로 실패시킨다")
     void rejectsInconsistentFeedback() {
         gemini.expect(requestTo(URL)).andRespond(withSuccess(response("""
-                {"observation":"좋아요.","suggestion":null,"suggestionFocus":"ORDER","previousReview":null}"""),
+                {"observation":"좋아요.","suggestion":null,"suggestionFocus":"ORDER","previousReview":null,
+                 "nextStep":"PROBE","priorEvidence":null,"evidence":null}"""),
                 MediaType.APPLICATION_JSON));
 
         assertThatThrownBy(() -> new LlmFeedbackGenerator(client)
@@ -96,8 +98,10 @@ class LlmGeneratorTest {
     @DisplayName("꼬리질문 요청에는 이미 한 질문을 넣고, 응답의 질문 한 문장을 돌려준다")
     void generatesFollowUp() {
         gemini.expect(requestTo(URL))
-                .andExpect(jsonPath("$.input").value(org.hamcrest.Matchers.containsString("- 맡은 기능을 설명해 주세요.")))
-                .andRespond(withSuccess(response("{\"question\":\"검증은 어디에 두셨나요?\"}"),
+                .andExpect(jsonPath("$.input").value(org.hamcrest.Matchers.containsString("askedQuestions")))
+                .andRespond(withSuccess(response("""
+                        {"route":"CLARIFY","evidence":"검증","priorEvidence":null,"question":"검증은 어디에 두셨나요?"}
+                        """),
                         MediaType.APPLICATION_JSON));
 
         String question = new LlmFollowUpQuestionGenerator(client)
@@ -162,7 +166,7 @@ class LlmGeneratorTest {
                 .andExpect(jsonPath("$.store").value(false))
                 .andExpect(jsonPath("$.reasoning.effort").value("low"))
                 .andExpect(jsonPath("$.input[0].role").value("developer"))
-                .andExpect(jsonPath("$.input[1].content[0].text").value(org.hamcrest.Matchers.containsString("답변: 검증")))
+                .andExpect(jsonPath("$.input[1].content[0].text").value(org.hamcrest.Matchers.containsString("\"answer\":\"검증")))
                 .andExpect(jsonPath("$.text.format.type").value("json_schema"))
                 .andExpect(jsonPath("$.text.format.strict").value(true))
                 .andExpect(jsonPath("$.text.format.name").value("feedback"))
@@ -172,13 +176,15 @@ class LlmGeneratorTest {
                           {"type":"message","content":[{"type":"output_text","text":"%s"}]}],
                          "usage":{"input_tokens":700,"output_tokens":260,"output_tokens_details":{"reasoning_tokens":110}}}
                         """.formatted("{\\\"observation\\\":\\\"좋아요.\\\",\\\"suggestion\\\":null,"
-                        + "\\\"suggestionFocus\\\":null,\\\"previousReview\\\":null}"), MediaType.APPLICATION_JSON));
+                        + "\\\"suggestionFocus\\\":null,\\\"previousReview\\\":null,"
+                        + "\\\"nextStep\\\":\\\"PROBE\\\",\\\"priorEvidence\\\":null,\\\"evidence\\\":null}"),
+                        MediaType.APPLICATION_JSON));
 
         GeneratedFeedback feedback = new LlmFeedbackGenerator(openAiClient)
                 .generate(new FeedbackInput("질문", "검증을 맡았습니다.", null));
 
         assertThat(feedback.suggestion()).isNull();
-        assertThat(feedback.generator()).isEqualTo("gpt-6.1-terra/feedback-v1");
+        assertThat(feedback.generator()).isEqualTo("gpt-6.1-terra/feedback-v4");
         assertThat(calls).singleElement().satisfies(call -> {
             assertThat(call.outputTokens()).isEqualTo(260);
             assertThat(call.thoughtTokens()).isEqualTo(110);

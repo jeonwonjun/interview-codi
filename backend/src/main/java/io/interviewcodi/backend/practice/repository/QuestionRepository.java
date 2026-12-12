@@ -1,5 +1,6 @@
 package io.interviewcodi.backend.practice.repository;
 
+import io.interviewcodi.backend.practice.domain.CsQuestionCatalog.Question;
 import io.interviewcodi.backend.practice.domain.ExperienceQuestion;
 import io.interviewcodi.backend.practice.domain.QuestionSourceKind;
 import java.util.List;
@@ -20,6 +21,21 @@ public class QuestionRepository {
         return jdbcClient.sql("""
                         insert into questions (practice_id, order_no, content, source_kind, preset_key)
                         values (:practiceId, :orderNo, :content, 'EXPERIENCE_PRESET', :presetKey)
+                        returning id
+                        """)
+                .param("practiceId", practiceId)
+                .param("orderNo", orderNo)
+                .param("content", preset.content())
+                .param("presetKey", preset.key())
+                .query(Long.class)
+                .single();
+    }
+
+    /** CS 주제의 기본 질문. 키를 저장해 같은 연습에서 중복 출제하지 않는다. */
+    public long insertCsPreset(long practiceId, int orderNo, Question preset) {
+        return jdbcClient.sql("""
+                        insert into questions (practice_id, order_no, content, source_kind, preset_key)
+                        values (:practiceId, :orderNo, :content, 'CS_PRESET', :presetKey)
                         returning id
                         """)
                 .param("practiceId", practiceId)
@@ -79,7 +95,8 @@ public class QuestionRepository {
 
     public List<QuestionRow> findByPractice(long practiceId) {
         return jdbcClient.sql("""
-                        select id, order_no, content, source_kind, source_quote, skipped_at is not null as skipped
+                        select id, order_no, content, source_kind, source_quote, preset_key,
+                               skipped_at is not null as skipped
                         from questions
                         where practice_id = :practiceId and deleted_at is null
                         order by order_no
@@ -164,6 +181,6 @@ public class QuestionRepository {
     }
 
     public record QuestionRow(long id, int orderNo, String content, QuestionSourceKind sourceKind,
-                              String sourceQuote, boolean skipped) {
+                              String sourceQuote, String presetKey, boolean skipped) {
     }
 }

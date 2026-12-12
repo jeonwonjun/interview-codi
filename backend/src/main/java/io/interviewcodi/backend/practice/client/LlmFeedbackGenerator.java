@@ -1,62 +1,78 @@
 package io.interviewcodi.backend.practice.client;
 
+import io.interviewcodi.backend.practice.domain.InterviewStep;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
-/** LLM으로 피드백을 만든다. 프롬프트는 {@code prompts/feedback-v1.md}. */
+/** 현재 답변의 피드백과 대화를 이어 가는 방법을 같은 요청에서 판단한다. */
 public class LlmFeedbackGenerator implements FeedbackGenerator {
 
-    static final String PROMPT = "feedback-v1";
+    static final String PROMPT = "feedback-v4";
+    private static final String CS_PROMPT = "cs-feedback-v3";
+    private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Set<String> FOCUSES = Set.of("ACCURACY", "ANSWER", "EVIDENCE", "ORDER");
     private static final int MAX_OUTPUT_TOKENS = 2_048;
     private static final Map<String, Object> SCHEMA = Map.of(
             "type", "object",
             "properties", Map.of(
-                    "observation", Map.of("type", "string", "description", "답변에서 본 부분과 잘된 점, 2~3문장"),
+                    "observation", Map.of("type", "string", "description", "이번 답변에서 확인한 부분"),
                     "suggestion", nullableString("다음 답변에서 바꿔 볼 한 가지. 충분하면 null"),
                     "suggestionFocus", Map.of("type", List.of("string", "null"),
                             "enum", Arrays.asList("ACCURACY", "ANSWER", "EVIDENCE", "ORDER", null),
                             "description", "suggestion을 고른 기준. suggestion이 null이면 null"),
-                    "previousReview", nullableString("직전 개선점을 보완했는지. 주어지지 않았으면 null")),
-            "required", List.of("observation", "suggestion", "suggestionFocus", "previousReview"),
+                    "previousReview", nullableString("직전 개선점을 보완했는지. 주어지지 않았으면 null"),
+                    "nextStep", Map.of("type", "string", "enum",
+                            Arrays.stream(InterviewStep.values()).map(Enum::name).toList()),
+                    "priorEvidence", nullableString("CLARIFY_CHANGE일 때 이전 답변의 연속 구절, 그 외 null"),
+                    "evidence", nullableString("CLARIFY_CHANGE일 때 이번 답변의 연속 구절, 그 외 null")),
+            "required", List.of("observation", "suggestion", "suggestionFocus", "previousReview",
+                    "nextStep", "priorEvidence", "evidence"),
             "additionalProperties", false);
 
+    private static final String INTERVIEW_STEP = PromptLoader.load("interview-step-v1");
+    private static final String PROJECT_INSTRUCTION = PromptLoader.load(PROMPT) + "\n" + INTERVIEW_STEP;
+    private static final String CS_INSTRUCTION = PromptLoader.load(CS_PROMPT) + "\n" + INTERVIEW_STEP;
+
     private final StructuredLlmClient client;
-    private final String systemInstruction = PromptLoader.load(PROMPT);
-    private final String generatorName;
 
     public LlmFeedbackGenerator(StructuredLlmClient client) {
         this.client = client;
-        this.generatorName = client.model() + "/" + PROMPT;
     }
 
     @Override
     public GeneratedFeedback generate(FeedbackInput input) {
-        StringBuilder prompt = new StringBuilder()
-                .append("질문: ").append(input.question()).append("\n\n")
-                .append("답변: ").append(input.answer()).append('\n');
-        if (input.previousSuggestion() != null) {
-            prompt.append("\n직전 시도의 개선점: ").append(input.previousSuggestion()).append('\n');
-        }
-        JsonNode json = client.generateJson("feedback", systemInstruction, prompt.toString(), "feedback", SCHEMA,
-                MAX_OUTPUT_TOKENS);
-        return toFeedback(json, input.previousSuggestion() != null);
-    }
-
-    private GeneratedFeedback toFeedback(JsonNode json, boolean reanswer) {
+        boolean cs = input.csQuestion() != null;
+        JsonNode json = client.generateJson("feedback", cs ? CS_INSTRUCTION : PROJECT_INSTRUCTION,
+                JSON.writeValueAsString(input), "feedback", SCHEMA, MAX_OUTPUT_TOKENS);
         String observation = text(json, "observation");
         String suggestion = text(json, "suggestion");
         String focus = text(json, "suggestionFocus");
-        String previousReview = reanswer ? text(json, "previousReview") : null;
-        // 스키마가 막지 못하는 조합(개선점과 기준이 하나만 있음)은 DB 제약과 같은 기준으로 거른다.
+        String review = input.previousSuggestion() == null ? null : text(json, "previousReview");
         boolean consistent = (suggestion == null) == (focus == null) && (focus == null || FOCUSES.contains(focus));
         if (observation == null || !consistent) {
             throw new AiGenerationException("INVALID_OUTPUT", null);
         }
-        return new GeneratedFeedback(observation, suggestion, focus, previousReview, generatorName);
+        InterviewStep step = nextStep(input, json, suggestion);
+        return new GeneratedFeedback(observation, suggestion, focus, review,
+                client.model() + "/" + (cs ? CS_PROMPT : PROMPT), step);
+    }
+
+    private static InterviewStep nextStep(FeedbackInput input, JsonNode json, String suggestion) {
+        // 진행 추천이 불확실해도 유효한 피드백을 잃지 않고, 평소처럼 꼬리질문을 선택할 수 있게 한다.
+        String step = text(json, "nextStep");
+        if (InterviewStep.CLARIFY_CHANGE.name().equals(step)
+                && AnswerEvidence.supportsChange(input.previousTurns(), text(json, "priorEvidence"), input.answer(),
+                        text(json, "evidence"))) {
+            return InterviewStep.CLARIFY_CHANGE;
+        }
+        if (InterviewStep.NEXT_TOPIC.name().equals(step) && suggestion == null) {
+            return InterviewStep.NEXT_TOPIC;
+        }
+        return InterviewStep.PROBE;
     }
 
     private static Map<String, Object> nullableString(String description) {

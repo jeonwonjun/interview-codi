@@ -2,6 +2,7 @@ package io.interviewcodi.backend.practice.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -241,6 +242,75 @@ class FollowUpAndSkipTest {
                         .content("{\"clientRequestId\":\"" + UUID.randomUUID() + "\",\"content\":\"답변\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("NOT_CURRENT_QUESTION"));
+    }
+
+    @Test
+    @DisplayName("꼬리질문은 직전 주제에서 가장 최근에 답한 교정본만 참고하고 연락처를 가린다")
+    void usesCorrectedLatestAttempt() throws Exception {
+        when(generator.generate(any())).thenReturn(FOLLOW_UP, new GeneratedQuestion("왜 그 위치였나요?", "test"));
+        long practiceId = createPractice();
+        Submitted original = submitToCurrent(practiceId, "이전 시도");
+        drain();
+        Submitted revised = submitToCurrent(practiceId, "교정 전");
+        drain();
+        perform(post("/api/practices/{id}/follow-up-requests", practiceId),
+                "{\"answerRevisionId\":" + original.revisionId() + "}", 409);
+        String prefix = "검증을 맡았어요. ".repeat(59);
+        String body = perform(post("/api/answers/{id}/revisions", revised.answerId()), """
+                {"baseRevisionNo":1,"content":"%stest@example.com 이어지는 설명입니다."}
+                """.formatted(prefix), 201);
+        drain();
+        long revisionId = ((Number) JsonPath.read(body, "$.currentRevision.id")).longValue();
+        requestFollowUp(practiceId, revisionId, 202);
+        drain();
+
+        Submitted latest = submitToCurrent(practiceId, "서비스 계층에서 했어요.");
+        drain();
+        requestFollowUp(practiceId, latest.revisionId(), 202);
+        drain();
+
+        ArgumentCaptor<FollowUpInput> inputs = ArgumentCaptor.forClass(FollowUpInput.class);
+        verify(generator, times(2)).generate(inputs.capture());
+        FollowUpInput input = inputs.getValue();
+        assertThat(input.answer()).isEqualTo("서비스 계층에서 했어요.");
+        assertThat(input.previousTurns()).hasSize(1);
+        assertThat(inputs.getAllValues().getFirst().answer()).isEqualTo(prefix + "[이메일] 이어지는 설명입니다.");
+        assertThat(input.previousTurns().getFirst().answer()).startsWith(prefix + "[이메일]").hasSize(600);
+        assertThat(input.suggestionFocus()).isEqualTo("EVIDENCE");
+        assertThat(input.csQuestion()).isNull();
+        assertThat(input.projectGuide()).isEqualTo(ExperienceQuestion.ROLE.guide());
+    }
+
+    @Test
+    @DisplayName("CS 꼬리질문도 같은 출발 개념을 이어 가고 넘긴 뒤에는 새 개념에서 시작한다")
+    void followsCsTopicUntilSkipped() throws Exception {
+        when(generator.generate(any())).thenReturn(FOLLOW_UP, new GeneratedQuestion("어떤 경우인가요?", "test"),
+                new GeneratedQuestion("어떻게 동작하나요?", "test"));
+        String body = perform(post("/api/practices"), """
+                {"startMode":"CS","csTopic":"DATABASE"}
+                """, 201);
+        long practiceId = ((Number) JsonPath.read(body, "$.id")).longValue();
+
+        for (int i = 0; i < 3; i++) {
+            if (i == 2) {
+                perform(post("/api/questions/{id}/skip", currentQuestionId(practiceId)), "", 201);
+            }
+            Submitted submitted = submitToCurrent(practiceId, "답변 " + i);
+            drain();
+            requestFollowUp(practiceId, submitted.revisionId(), 202);
+            drain();
+        }
+
+        ArgumentCaptor<FollowUpInput> inputs = ArgumentCaptor.forClass(FollowUpInput.class);
+        verify(generator, times(3)).generate(inputs.capture());
+        var calls = inputs.getAllValues();
+        assertThat(calls.getFirst().csQuestion().key()).startsWith("cs.database.");
+        assertThat(calls).allSatisfy(call -> assertThat(call.projectGuide()).isNull());
+        assertThat(calls.getFirst().csQuestion().probe()).endsWith("?");
+        assertThat(calls.get(1).csQuestion()).isEqualTo(calls.getFirst().csQuestion());
+        assertThat(calls.get(1).previousTurns().getFirst().answer()).isEqualTo("답변 0");
+        assertThat(calls.getLast().csQuestion()).isNotEqualTo(calls.getFirst().csQuestion());
+        assertThat(calls.getLast().previousTurns()).isEmpty();
     }
 
     private record Submitted(long questionId, long answerId, long revisionId) {

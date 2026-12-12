@@ -17,6 +17,8 @@ import io.interviewcodi.backend.practice.client.AiGenerationException;
 import io.interviewcodi.backend.practice.client.FeedbackGenerator;
 import io.interviewcodi.backend.practice.client.FeedbackGenerator.FeedbackInput;
 import io.interviewcodi.backend.practice.client.FeedbackGenerator.GeneratedFeedback;
+import io.interviewcodi.backend.practice.domain.ExperienceQuestion;
+import io.interviewcodi.backend.practice.domain.InterviewStep;
 import io.interviewcodi.backend.practice.service.AiRequestQueueService.Claim;
 import io.interviewcodi.backend.practice.service.AiRequestQueueService.Outcome;
 import io.interviewcodi.backend.user.service.UserAccountService;
@@ -121,7 +123,59 @@ class AiRequestProcessingTest {
         ArgumentCaptor<FeedbackInput> input = ArgumentCaptor.forClass(FeedbackInput.class);
         verify(generator).generate(input.capture());
         assertThat(input.getValue().answer()).isEqualTo("예약 기능을 맡았습니다.");
+        assertThat(input.getValue().projectGuide()).isEqualTo(ExperienceQuestion.ROLE.guide());
         assertThat(input.getValue().previousSuggestion()).isNull();
+    }
+
+    @Test
+    @DisplayName("앞선 교정본을 피드백과 꼬리질문이 함께 참고하고, 문구 수정 시 이전 추천은 숨긴다")
+    void interviewStepBelongsToRevision() throws Exception {
+        var change = new GeneratedFeedback("설계 범위를 언급했어요.", null, null, null, "test",
+                InterviewStep.CLARIFY_CHANGE);
+        var next = new GeneratedFeedback("역할을 구분했어요.", null, null, null, "test", InterviewStep.NEXT_TOPIC);
+        when(generator.generate(any())).thenReturn(FEEDBACK, FEEDBACK, change, next);
+        long practiceId = createPractice(me);
+        Submitted first = submitAnswer(practiceId, "교정 전", me);
+        processing.processNext();
+        revise(first.answerId(), 1, "제가 혼자 설계했어요. test@example.com");
+        processing.processNext();
+        String body = mockMvc.perform(get("/api/practices/{id}", practiceId).cookie(me))
+                .andReturn().getResponse().getContentAsString();
+        Number revisionId = JsonPath.read(body, "$.questions[0].attempts[0].currentRevision.id");
+        requestFollowUp(practiceId, revisionId.longValue());
+        processing.processNext();
+
+        Submitted second = submitAnswer(practiceId, "동료가 전담했어요.", me);
+        processing.processNext();
+        mockMvc.perform(get("/api/practices/{id}", practiceId).cookie(me))
+                .andExpect(jsonPath("$.questions[1].attempts[0].feedback.nextStep").value("CLARIFY_CHANGE"));
+        ArgumentCaptor<FeedbackInput> inputs = ArgumentCaptor.forClass(FeedbackInput.class);
+        verify(generator, times(3)).generate(inputs.capture());
+        var turns = inputs.getValue().previousTurns();
+        assertThat(turns).hasSize(1);
+        assertThat(turns.getFirst().answer()).isEqualTo("제가 혼자 설계했어요. [이메일]");
+        requestFollowUp(practiceId, second.revisionId());
+        Claim pending = queue.claim().orElseThrow();
+        var followUp = queue.loadFollowUpInput(pending.request()).orElseThrow();
+        assertThat(followUp.nextStep()).isEqualTo(InterviewStep.CLARIFY_CHANGE);
+        assertThat(followUp.previousTurns()).isEqualTo(turns);
+
+        revise(second.answerId(), 1, "저는 주문을, 동료는 결제를 설계했어요.");
+        mockMvc.perform(get("/api/practices/{id}", practiceId).cookie(me))
+                .andExpect(jsonPath("$.questions[1].attempts[0].feedback").isEmpty());
+        assertThat(queue.loadFollowUpInput(pending.request())).isEmpty();
+        assertThat(requestColumn(pending.request().id(), "discard_reason")).isEqualTo("SUPERSEDED");
+        processing.processNext();
+        mockMvc.perform(get("/api/practices/{id}", practiceId).cookie(me))
+                .andExpect(jsonPath("$.questions.length()").value(2))
+                .andExpect(jsonPath("$.questions[1].attempts[0].feedback.nextStep").value("NEXT_TOPIC"))
+                .andExpect(jsonPath("$.questions[1].attempts[0].currentRevision.revisionNo").value(2));
+    }
+
+    private void requestFollowUp(long practiceId, long revisionId) throws Exception {
+        mockMvc.perform(write(post("/api/practices/{id}/follow-up-requests", practiceId), me)
+                        .content("{\"answerRevisionId\":" + revisionId + "}"))
+                .andExpect(status().isAccepted());
     }
 
     @Test

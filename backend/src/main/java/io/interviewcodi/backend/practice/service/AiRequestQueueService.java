@@ -4,8 +4,14 @@ import io.interviewcodi.backend.practice.client.FeedbackGenerator.FeedbackInput;
 import io.interviewcodi.backend.practice.client.FeedbackGenerator.GeneratedFeedback;
 import io.interviewcodi.backend.practice.client.FollowUpQuestionGenerator.FollowUpInput;
 import io.interviewcodi.backend.practice.client.FollowUpQuestionGenerator.GeneratedQuestion;
+import io.interviewcodi.backend.practice.client.FollowUpQuestionGenerator.Turn;
 import io.interviewcodi.backend.practice.domain.AiRequestKind;
+import io.interviewcodi.backend.practice.domain.ContactMasker;
+import io.interviewcodi.backend.practice.domain.CsQuestionCatalog;
+import io.interviewcodi.backend.practice.domain.CsQuestionCatalog.Question;
+import io.interviewcodi.backend.practice.domain.CsTopic;
 import io.interviewcodi.backend.practice.domain.DiscardReason;
+import io.interviewcodi.backend.practice.domain.ExperienceQuestion;
 import io.interviewcodi.backend.practice.domain.GroundedExperience;
 import io.interviewcodi.backend.practice.domain.GroundedExperience.GroundedQuestion;
 import io.interviewcodi.backend.practice.domain.PracticeStatus;
@@ -13,6 +19,7 @@ import io.interviewcodi.backend.practice.repository.AiRequestRepository;
 import io.interviewcodi.backend.practice.repository.AiRequestRepository.ClaimedRequest;
 import io.interviewcodi.backend.practice.repository.AnswerRepository;
 import io.interviewcodi.backend.practice.repository.AnswerRepository.FeedbackSource;
+import io.interviewcodi.backend.practice.repository.AnswerRepository.InterviewSource;
 import io.interviewcodi.backend.practice.repository.AnswerRepository.RevisionSource;
 import io.interviewcodi.backend.practice.repository.FeedbackRepository;
 import io.interviewcodi.backend.practice.repository.PracticeRepository;
@@ -44,6 +51,7 @@ public class AiRequestQueueService {
     /** 꺼낸 요청의 임대 시간. AI 호출 제한 시간보다 길어야 한다. */
     static final Duration LEASE = Duration.ofSeconds(60);
     static final int MAX_ATTEMPTS = 3;
+    private static final int PREVIOUS_ANSWER_LIMIT = 600;
     private static final Duration BASE_RETRY_DELAY = Duration.ofSeconds(5);
 
     private final AiRequestRepository aiRequestRepository;
@@ -91,10 +99,43 @@ public class AiRequestQueueService {
         return Optional.of(Claim.of(request));
     }
 
-    @Transactional(readOnly = true)
-    public FeedbackInput loadFeedbackInput(ClaimedRequest request) {
+    @Transactional
+    public Optional<FeedbackInput> loadFeedbackInput(ClaimedRequest request) {
+        PracticeForApply practice = lockPractice(request);
+        if (discardBeforeGeneration(request, feedbackDiscardReason(practice, request))) {
+            return Optional.empty();
+        }
         FeedbackSource source = answerRepository.findFeedbackSource(request.answerRevisionId());
-        return new FeedbackInput(source.question(), source.answer(), source.previousSuggestion());
+        InterviewSource interview = answerRepository.findInterviewSource(request.answerRevisionId());
+        return Optional.of(new FeedbackInput(source.question(), ContactMasker.mask(source.answer()),
+                source.previousSuggestion(), csQuestion(interview), previousTurns(request.practiceId(), interview),
+                ExperienceQuestion.guideForKey(interview.presetKey()).orElse(null)));
+    }
+
+    private DiscardReason feedbackDiscardReason(PracticeForApply practice, ClaimedRequest request) {
+        if (practice.removedReason() != null) {
+            return practice.removedReason();
+        }
+        return answerRepository.isCurrentRevision(request.answerRevisionId()) ? null : DiscardReason.SUPERSEDED;
+    }
+
+    /** 요청을 꺼낸 뒤 자료가 사라졌다면 생성기에 본문을 넘기지 않는다. 외부 호출 전에 잠금을 놓는다. */
+    private boolean discardBeforeGeneration(ClaimedRequest request, DiscardReason reason) {
+        if (!aiRequestRepository.lockIfStillLeased(request.id(), request.leaseToken())) {
+            return true;
+        }
+        if (reason == null) {
+            return false;
+        }
+        aiRequestRepository.markDiscarded(request.id(), reason);
+        return true;
+    }
+
+    private static Question csQuestion(InterviewSource interview) {
+        if (interview.csTopic() == null) {
+            return null;
+        }
+        return CsQuestionCatalog.find(CsTopic.valueOf(interview.csTopic()), interview.presetKey()).orElseThrow();
     }
 
     /**
@@ -114,26 +155,48 @@ public class AiRequestQueueService {
         if (!aiRequestRepository.lockIfStillLeased(request.id(), request.leaseToken())) {
             return Outcome.LEASE_LOST;
         }
-        DiscardReason removed = practice.removedReason();
-        if (removed != null) {
-            aiRequestRepository.markDiscarded(request.id(), removed);
-            return Outcome.DISCARDED;
-        }
-        if (!answerRepository.isCurrentRevision(request.answerRevisionId())) {
-            aiRequestRepository.markDiscarded(request.id(), DiscardReason.SUPERSEDED);
+        DiscardReason reason = feedbackDiscardReason(practice, request);
+        if (reason != null) {
+            aiRequestRepository.markDiscarded(request.id(), reason);
             return Outcome.DISCARDED;
         }
         feedbackRepository.insert(request.id(), request.answerRevisionId(), feedback.observation(),
-                feedback.suggestion(), feedback.suggestionFocus(), feedback.previousReview(), feedback.generator());
+                feedback.suggestion(), feedback.suggestionFocus(), feedback.previousReview(), feedback.generator(),
+                feedback.nextStep());
         aiRequestRepository.markSucceeded(request.id());
         return Outcome.SUCCEEDED;
     }
 
-    @Transactional(readOnly = true)
-    public FollowUpInput loadFollowUpInput(ClaimedRequest request) {
+    @Transactional
+    public Optional<FollowUpInput> loadFollowUpInput(ClaimedRequest request) {
+        PracticeForApply practice = lockPractice(request);
+        if (discardBeforeGeneration(request, followUpDiscardReason(practice, request))) {
+            return Optional.empty();
+        }
         RevisionSource source = answerRepository.findRevisionSource(request.answerRevisionId());
-        return new FollowUpInput(source.question(), source.answer(),
-                questionRepository.findContents(source.practiceId()));
+        InterviewSource interview = answerRepository.findInterviewSource(request.answerRevisionId());
+        return Optional.of(new FollowUpInput(source.question(), ContactMasker.mask(source.answer()),
+                questionRepository.findContents(source.practiceId()), previousTurns(source.practiceId(), interview),
+                interview.suggestionFocus(), csQuestion(interview), interview.nextStep(),
+                ExperienceQuestion.guideForKey(interview.presetKey()).orElse(null)));
+    }
+
+    private List<Turn> previousTurns(long practiceId, InterviewSource interview) {
+        if (interview.startOrder() == interview.currentOrder()) {
+            return List.of();
+        }
+        return answerRepository.findPreviousTurns(practiceId, interview).stream()
+                .map(turn -> new Turn(turn.question(), previousAnswer(turn.answer())))
+                .toList();
+    }
+
+    // 잘린 이메일·전화번호가 그대로 남지 않도록 원문 전체에서 먼저 가린다.
+    private static String previousAnswer(String answer) {
+        String masked = ContactMasker.mask(answer);
+        if (masked.codePointCount(0, masked.length()) <= PREVIOUS_ANSWER_LIMIT) {
+            return masked;
+        }
+        return masked.substring(0, masked.offsetByCodePoints(0, PREVIOUS_ANSWER_LIMIT));
     }
 
     /**
@@ -170,7 +233,8 @@ public class AiRequestQueueService {
         if (practice.status() != PracticeStatus.IN_PROGRESS) {
             return DiscardReason.PRACTICE_COMPLETED;
         }
-        if (!answerRepository.isCurrentRevision(request.answerRevisionId())) {
+        if (!answerRepository.isCurrentRevision(request.answerRevisionId())
+                || !answerRepository.isLatestAttempt(request.answerRevisionId())) {
             return DiscardReason.SUPERSEDED;
         }
         long sourceQuestionId = answerRepository.findRevisionSource(request.answerRevisionId()).questionId();

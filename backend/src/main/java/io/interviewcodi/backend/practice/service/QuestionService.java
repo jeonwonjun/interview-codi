@@ -4,6 +4,8 @@ import io.interviewcodi.backend.common.error.BusinessException;
 import io.interviewcodi.backend.common.error.ErrorCode;
 import io.interviewcodi.backend.practice.domain.AiRequestKind;
 import io.interviewcodi.backend.practice.domain.AiRequestStatus;
+import io.interviewcodi.backend.practice.domain.CsQuestionCatalog.Question;
+import io.interviewcodi.backend.practice.domain.CsQuestionSelector;
 import io.interviewcodi.backend.practice.domain.DiscardReason;
 import io.interviewcodi.backend.practice.domain.ExperienceQuestion;
 import io.interviewcodi.backend.practice.domain.QuestionSourceKind;
@@ -60,7 +62,8 @@ public class QuestionService {
             throw new BusinessException(ErrorCode.ANSWER_REVISION_NOT_FOUND);
         }
         lockForProgress(userId, practiceId, ErrorCode.PRACTICE_NOT_FOUND);
-        if (!answerRepository.isCurrentRevision(answerRevisionId)) {
+        if (!answerRepository.isCurrentRevision(answerRevisionId)
+                || !answerRepository.isLatestAttempt(answerRevisionId)) {
             throw new BusinessException(ErrorCode.NOT_LATEST_REVISION);
         }
         long sourceQuestionId = answerRepository.findRevisionSource(answerRevisionId).questionId();
@@ -81,8 +84,9 @@ public class QuestionService {
      * 현재 질문을 넘기고 다음 질문을 낸다. 답하지 않은 질문만 '넘긴 질문'으로 표시한다.
      * <ol>
      * <li>이력서 연습: 같은 경험에서 이 연습이 아직 쓰지 않은 이력서 질문(인용문 복사)</li>
-     * <li>아직 쓰지 않은 고정 질문</li>
-     * <li>둘 다 없으면 {@code NO_MORE_QUESTIONS}</li>
+     * <li>CS 연습: 같은 주제의 아직 쓰지 않은 기본 질문</li>
+     * <li>자료 없는 연습이나 이력서 질문이 떨어진 연습: 아직 쓰지 않은 경험 질문</li>
+     * <li>해당 경로에 남은 질문이 없으면 {@code NO_MORE_QUESTIONS}</li>
      * </ol>
      * 이 질문을 근거로 대기 중인 꼬리질문 요청은 버린다(처리 중이면 워커가 반영할 때 버린다).
      */
@@ -95,10 +99,14 @@ public class QuestionService {
         Optional<ResumeQuestionRow> nextResume = lock.resumeExperienceId() == null
                 ? Optional.empty()
                 : resumeRepository.findNextUnusedQuestion(practiceId, lock.resumeExperienceId());
-        Optional<ExperienceQuestion> nextPreset = nextResume.isPresent()
+        List<String> usedPresetKeys = questionRepository.findUsedPresetKeys(practiceId);
+        Optional<Question> nextCs = lock.csTopic() == null
                 ? Optional.empty()
-                : ExperienceQuestion.nextUnused(questionRepository.findUsedPresetKeys(practiceId));
-        if (nextResume.isEmpty() && nextPreset.isEmpty()) {
+                : CsQuestionSelector.randomUnused(lock.csTopic(), usedPresetKeys);
+        Optional<ExperienceQuestion> nextPreset = nextResume.isPresent() || lock.csTopic() != null
+                ? Optional.empty()
+                : ExperienceQuestion.nextUnused(usedPresetKeys);
+        if (nextResume.isEmpty() && nextCs.isEmpty() && nextPreset.isEmpty()) {
             throw new BusinessException(ErrorCode.NO_MORE_QUESTIONS);
         }
 
@@ -114,6 +122,12 @@ public class QuestionService {
                     next.sourceQuote());
             return new QuestionResponse(nextId, orderNo, next.content(), QuestionSourceKind.RESUME.name(),
                     next.sourceQuote(), false, true, List.of());
+        }
+        if (nextCs.isPresent()) {
+            Question next = nextCs.get();
+            long nextId = questionRepository.insertCsPreset(practiceId, orderNo, next);
+            return new QuestionResponse(nextId, orderNo, next.content(), QuestionSourceKind.CS_PRESET.name(),
+                    null, false, true, List.of());
         }
         ExperienceQuestion next = nextPreset.get();
         long nextId = questionRepository.insertPreset(practiceId, orderNo, next);
