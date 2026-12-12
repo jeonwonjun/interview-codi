@@ -3,6 +3,7 @@ package io.interviewcodi.backend.practice.client;
 import io.interviewcodi.backend.practice.domain.ContactMasker;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.IntStream;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -15,7 +16,10 @@ import org.springframework.stereotype.Component;
 class FakeResumeAnalyzer implements ResumeAnalyzer {
 
     static final String NAME = "fake-v1";
-    private static final int QUESTIONS_PER_EXPERIENCE = 3;
+    private static final List<String> QUESTIONS = List.of(
+            "(개발용 질문) 이 경험에서 본인이 직접 맡은 부분은 무엇인가요?",
+            "(개발용 질문) 이 작업으로 어떤 문제를 해결하려고 했나요?",
+            "(개발용 질문) 이 작업이 잘됐는지 무엇을 기준으로 판단할 수 있을까요?");
     private static final int MIN_QUOTE_LENGTH = 10;
 
     private final FakeLatency latency;
@@ -31,14 +35,13 @@ class FakeResumeAnalyzer implements ResumeAnalyzer {
                 .map(String::strip)
                 .filter(line -> line.length() >= MIN_QUOTE_LENGTH)
                 .filter(line -> !line.contains(ContactMasker.EMAIL_MASK) && !line.contains(ContactMasker.PHONE_MASK))
-                .limit(QUESTIONS_PER_EXPERIENCE)
+                .limit(QUESTIONS.size())
                 .toList();
         if (lines.isEmpty()) {
             return new GeneratedAnalysis(List.of(), NAME);
         }
-        List<GeneratedResumeQuestion> questions = lines.stream()
-                .map(line -> new GeneratedResumeQuestion(
-                        "(개발용 질문) 이 내용에서 직접 맡은 일과 그렇게 한 이유를 설명해 주세요.", line))
+        List<GeneratedResumeQuestion> questions = IntStream.range(0, lines.size())
+                .mapToObj(index -> new GeneratedResumeQuestion(QUESTIONS.get(index), lines.get(index)))
                 .toList();
         return new GeneratedAnalysis(
                 List.of(new GeneratedExperience("(개발용) 이력서의 첫 경험", "실제 AI가 연결되면 경험을 나눠 드릴게요.",

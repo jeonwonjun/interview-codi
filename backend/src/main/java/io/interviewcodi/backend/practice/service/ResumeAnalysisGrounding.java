@@ -7,13 +7,17 @@ import io.interviewcodi.backend.practice.domain.GroundedExperience;
 import io.interviewcodi.backend.practice.domain.GroundedExperience.GroundedQuestion;
 import io.interviewcodi.backend.practice.domain.QuoteLocator;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * 분석 결과에서 원문에 근거한 것만 남긴다.
  * <ul>
  * <li>인용문을 원문에서 찾지 못한 질문, 비었거나 500자를 넘는 질문은 버린다.</li>
+ * <li>같은 경험에서 공백·영문 대소문자·문장 끝 부호만 다른 질문은 근거가 확인된 첫 질문만 남긴다.</li>
  * <li>질문이 하나도 남지 않은 경험, 이름이 빈 경험은 버린다.</li>
  * <li>경험은 5개, 경험마다 질문은 3개까지. 이름·설명이 길면 자른다(화면 표시용이라 잘라도 근거가 바뀌지 않는다).</li>
  * </ul>
@@ -56,6 +60,7 @@ public final class ResumeAnalysisGrounding {
     private static List<GroundedQuestion> groundQuestions(String maskedContent,
                                                           List<GeneratedResumeQuestion> generated) {
         List<GroundedQuestion> questions = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
         for (GeneratedResumeQuestion question : generated) {
             if (questions.size() == MAX_QUESTIONS_PER_EXPERIENCE) {
                 break;
@@ -66,7 +71,13 @@ public final class ResumeAnalysisGrounding {
                 continue;
             }
             Optional<String> quote = QuoteLocator.locate(maskedContent, question.quote());
-            quote.ifPresent(found -> questions.add(new GroundedQuestion(content, found)));
+            if (quote.isEmpty()) {
+                continue;
+            }
+            String key = content.toLowerCase(Locale.ROOT).replaceAll("(?U)\\s+", "").replaceAll("[?!.？！。]+$", "");
+            if (!key.isEmpty() && seen.add(key)) {
+                questions.add(new GroundedQuestion(content, quote.get()));
+            }
         }
         return questions;
     }
