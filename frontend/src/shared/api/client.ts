@@ -7,6 +7,7 @@
  */
 export type ErrorCode =
   | 'LOGIN_REQUIRED'
+  | 'KAKAO_UNLINK_FAILED'
   | 'FORBIDDEN_ORIGIN'
   | 'PRACTICE_NOT_FOUND'
   | 'PRACTICE_COMPLETED'

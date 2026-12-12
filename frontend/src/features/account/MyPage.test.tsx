@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '../../shared/ui/ToastProvider'
@@ -43,6 +43,26 @@ describe('탈퇴', () => {
 
     expect(server.calls).toHaveLength(0)
     expect(onWithdrawn).not.toHaveBeenCalled()
+  })
+
+  it('카카오 연결 해제가 실패하면 계정을 유지하고 탈퇴를 다시 시도할 수 있다', async () => {
+    fakeServer({
+      'DELETE /api/me': [
+        () => ({ status: 502, body: { code: 'KAKAO_UNLINK_FAILED' } }),
+        () => ({ status: 204 }),
+      ],
+    })
+    const onWithdrawn = renderPage()
+    const confirm = async () => {
+      await userEvent.click(screen.getByRole('button', { name: '탈퇴하기' }))
+      await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '탈퇴하기' }))
+    }
+    await confirm()
+    expect(await screen.findByText(/카카오 연결을 끊지 못해/)).toBeTruthy()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(onWithdrawn).not.toHaveBeenCalled()
+    await confirm()
+    expect(onWithdrawn).toHaveBeenCalledOnce()
   })
 
   it('탈퇴하지 못하면 알리고 로그인 상태를 유지한다', async () => {
