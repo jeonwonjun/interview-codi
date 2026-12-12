@@ -41,6 +41,7 @@ export default function App() {
 function AuthenticatedApp() {
   const { state, logout, markAnonymous } = useAuth()
   const [loginFailed] = useState(consumeLoginError)
+  const [practicing, setPracticing] = useState(false)
   const [expired, setExpired] = useState(false)
   const [logoutFailed, setLogoutFailed] = useState(false)
 
@@ -84,12 +85,12 @@ function AuthenticatedApp() {
   }
   const logoutAction = () => void handleLogout()
   return (
-    <AppShell onLogout={logoutAction}>
+    <AppShell onLogout={logoutAction} practicing={practicing}>
       {logoutFailed && <ErrorBanner>로그아웃하지 못했어요. 다시 시도해 주세요.</ErrorBanner>}
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/practices" element={<HistoryPage />} />
-        <Route path="/practices/:practiceId" element={<PracticePage />} />
+        <Route path="/practices/:practiceId" element={<PracticePage onPracticingChange={setPracticing} />} />
         <Route path="/me" element={<MyPage onLogout={logoutAction} onWithdrawn={markAnonymous} />} />
         <Route path="/resumes" element={<ResumeListPage />} />
         <Route path="/resumes/new" element={<ResumeFormPage />} />

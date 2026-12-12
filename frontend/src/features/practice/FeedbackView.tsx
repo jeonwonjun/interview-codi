@@ -1,17 +1,21 @@
-import { Lightbulb, MessageSquare, RotateCcw } from 'lucide-react'
+import { ChevronRight, Lightbulb, MessageSquare, RotateCcw } from 'lucide-react'
 import { Button } from '../../shared/ui/Button'
 import { Card } from '../../shared/ui/Card'
 import { Pending } from '../../shared/ui/Pending'
 import { Reveal, RevealText } from '../../shared/ui/Reveal'
 import { revealTextDuration } from '../../shared/ui/revealText'
 import { FOCUS_LABEL } from './labels'
-import { type AnswerAttempt, isActive } from './practiceApi'
+import { type AnswerAttempt, currentFeedback, isActive, type Question } from './practiceApi'
 import styles from './Practice.module.css'
 
 const STAGGER_MS = 80
 
 type Props = {
   attempt: AnswerAttempt
+  previousSuggestion?: string | null
+  /** 지금 할 수 있는 행동만 안내한다. 기록과 꼬리질문 대기 중에는 생략한다. */
+  nextHint?: string
+  previousQuestions?: Question[]
   slow?: boolean
   onRetry?: () => void
   busy?: boolean
@@ -22,33 +26,47 @@ type Props = {
 /**
  * 답변 시도의 현재 버전에 대한 피드백 영역. 교정 전 버전의 피드백은 서버가 넣지 않으므로 여기서도 보이지 않는다.
  * 피드백에는 빨간색·점수를 쓰지 않고, 바꿔 볼 한 가지만 노란 카드로 보여 준다(DESIGN.md).
- * 도착할 때는 카드가 먼저 나타나고, 관찰·지난번 개선점은 말하듯 몇 어절씩 이어지고, 바꿔 볼 한 가지는 마지막에 노란색이 스며든다.
  */
-export function FeedbackView({ attempt, slow = false, onRetry, busy = false, animate = false }: Props) {
-  const { feedback, feedbackRequest } = attempt
+export function FeedbackView({
+  attempt,
+  previousSuggestion,
+  nextHint,
+  previousQuestions,
+  slow = false,
+  onRetry,
+  busy = false,
+  animate = false,
+}: Props) {
+  const { feedbackRequest } = attempt
+  const feedback = currentFeedback(attempt)
   if (feedback) {
-    // 카드(0ms) → 관찰을 몇 어절씩 → 지난번 개선점 → 바꿔 볼 한 가지. 앞 내용이 다 나타난 뒤 다음이 시작한다.
-    const observationAt = 200
-    const previousAt = observationAt + revealTextDuration(feedback.observation) + STAGGER_MS
-    const tipAt =
-      (feedback.previousReview ? previousAt + revealTextDuration(feedback.previousReview) : previousAt) + STAGGER_MS
+    // 긴 문장과 비교 결과는 처음부터 읽을 수 있게 한다.
+    const reveal = animate && !feedback.previousReview && feedback.observation.length <= 60
+    const observationAt = 100
+    const tipAt = observationAt + revealTextDuration(feedback.observation) + STAGGER_MS
     return (
       <Card reveal={animate} aria-label="피드백">
         <FeedbackLabel done pop={animate} />
         <p className={styles.observation}>
-          {animate ? <RevealText text={feedback.observation} delay={observationAt} /> : feedback.observation}
+          {reveal ? <RevealText text={feedback.observation} delay={observationAt} /> : feedback.observation}
         </p>
         {feedback.previousReview && (
-          <p className={styles.observation}>
-            <strong>지난번 개선점: </strong>
-            {animate ? <RevealText text={feedback.previousReview} delay={previousAt} /> : feedback.previousReview}
-          </p>
+          <div className={styles.comparison}>
+            {previousSuggestion && (
+              <>
+                <strong className={styles.label}>직전 개선점</strong>
+                <p>{previousSuggestion}</p>
+              </>
+            )}
+            <strong className={styles.label}>다시 답한 뒤</strong>
+            <p>{feedback.previousReview}</p>
+          </div>
         )}
-        {feedback.suggestion ? (
-          <Step animate={animate} delay={tipAt}>
+        {feedback.suggestion && (
+          <Step animate={reveal} delay={tipAt}>
             <div
               className={[styles.tip, animate && styles.tipArrive].filter(Boolean).join(' ')}
-              style={animate ? { animationDelay: `${tipAt}ms` } : undefined}
+              style={reveal ? { animationDelay: `${tipAt}ms` } : undefined}
             >
               <span className={styles.tipLabel}>
                 <Lightbulb size={14} aria-hidden="true" />
@@ -58,11 +76,13 @@ export function FeedbackView({ attempt, slow = false, onRetry, busy = false, ani
               <span>{feedback.suggestion}</span>
             </div>
           </Step>
-        ) : (
-          <Step animate={animate} delay={tipAt}>
-            <p className={styles.caption}>이번 답변은 지금처럼 말해도 충분해요. 다음 질문으로 넘어가 보세요.</p>
+        )}
+        {nextHint && (
+          <Step animate={reveal} delay={tipAt}>
+            <p className={styles.caption}>{nextHint}</p>
           </Step>
         )}
+        {previousQuestions && <EarlierAnswers questions={previousQuestions} />}
       </Card>
     )
   }
@@ -86,6 +106,31 @@ export function FeedbackView({ attempt, slow = false, onRetry, busy = false, ani
         </div>
       )}
     </Card>
+  )
+}
+
+/** 같은 기본 질문에서 이어진 최근 문답만 보여 준다. 이전 시도나 교정 전 내용으로 대체하지 않는다. */
+function EarlierAnswers({ questions }: { questions: Question[] }) {
+  const start = questions.findLastIndex((question) => question.sourceKind !== 'FOLLOW_UP')
+  if (start < 0) return null
+  const answers = questions.slice(start).flatMap((question) => {
+    const revision = question.attempts.at(-1)?.currentRevision
+    return !question.skipped && revision ? [{ order: question.orderNo, content: revision.content }] : []
+  }).slice(-4)
+  if (!answers.length) return null
+  return (
+    <details className={styles.earlierAnswers}>
+      <summary className={`${styles.label} ${styles.summary}`}>
+        <ChevronRight className={styles.chevron} size={16} aria-hidden="true" />
+        앞선 답변 보기
+      </summary>
+      {answers.map(({ order, content }) => (
+        <p key={order}>
+          <strong className={styles.label}>질문 {order}에 한 답변</strong>
+          {content}
+        </p>
+      ))}
+    </details>
   )
 }
 

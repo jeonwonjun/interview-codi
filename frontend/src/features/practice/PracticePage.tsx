@@ -1,10 +1,13 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import {
+  ArrowRight,
   ChevronRight,
   CornerDownRight,
+  Cpu,
   FileText,
   Flag,
   Keyboard,
+  Lightbulb,
   MessageCirclePlus,
   Mic,
   Pencil,
@@ -24,10 +27,14 @@ import { IconButton } from '../../shared/ui/IconButton'
 import { Pending } from '../../shared/ui/Pending'
 import { AnswerForm } from './AnswerForm'
 import { FeedbackView } from './FeedbackView'
-import { formatDateTime } from './labels'
+import { practiceModeLabel } from './labels'
+import { RecordView } from './RecordView'
+import { SourceQuote } from './SourceQuote'
 import { PracticeAside } from './PracticeAside'
 import {
   type AnswerAttempt,
+  currentFeedback,
+  type Feedback,
   hasRevision,
   isActive,
   type Practice,
@@ -44,17 +51,32 @@ import { useQuestionSpeech } from './voice/useQuestionSpeech'
 import type { RecordedAudio } from './voice/useRecorder'
 import { VoiceAnswer } from './voice/VoiceAnswer'
 
-export function PracticePage() {
+type PracticeNavigation = { onPracticingChange?: (active: boolean) => void }
+
+export function PracticePage({ onPracticingChange }: PracticeNavigation) {
   const { practiceId } = useParams()
-  return <PracticeScreen key={practiceId} practiceId={Number(practiceId)} />
+  return <PracticeScreen key={practiceId} practiceId={Number(practiceId)} onPracticingChange={onPracticingChange} />
 }
 
-/** 연습 하나의 화면. 진행 중이면 답하는 화면, 마쳤으면 기록 화면이다. 첫 화면도 이 화면을 그대로 쓴다. */
-export function PracticeScreen({ practiceId }: { practiceId: number }) {
+/** 연습 하나의 화면. 진행 중이면 답하는 화면, 마쳤으면 기록 화면이다. */
+export function PracticeScreen({
+  practiceId,
+  embedded = false,
+  onPracticingChange,
+}: PracticeNavigation & { practiceId: number; embedded?: boolean }) {
   const { state, reload } = usePractice(practiceId)
+  // 질문을 넘겨도 입력 방식은 유지하고 이전 질문의 초안과 녹음만 초기화한다.
+  const [inputMode, setInputMode] = useState<InputMode>(() => (isRecordingSupported() ? 'voice' : 'text'))
+
+  const active = state.status === 'loaded' && state.practice.canProceed
+  useLayoutEffect(() => {
+    if (!active) return
+    onPracticingChange?.(true)
+    return () => onPracticingChange?.(false)
+  }, [active, onPracticingChange])
 
   if (state.status === 'loading') {
-    return null
+    return <Pending>질문과 답변을 불러오고 있어요.</Pending>
   }
   if (state.status === 'not-found') {
     return (
@@ -68,22 +90,46 @@ export function PracticeScreen({ practiceId }: { practiceId: number }) {
     return (
       <div className={styles.page}>
         <ErrorBanner>{state.message}</ErrorBanner>
+        <Button variant="secondary" onClick={() => void reload()}>다시 불러오기</Button>
       </div>
     )
   }
+  const { practice } = state
+  if (!practice.canProceed) {
+    const record = <RecordView practice={practice} reload={reload} embedded={embedded} />
+    return embedded ? record : <PageColumns>{record}</PageColumns>
+  }
   return (
-    <PageColumns aside={<PracticeAside practice={state.practice} />}>
-      {state.practice.canProceed ? (
-        <InProgressView practice={state.practice} reload={reload} />
-      ) : (
-        <RecordView practice={state.practice} />
-      )}
+    <PageColumns aside={<PracticeAside practice={practice} />}>
+      <InProgressView
+        key={practice.questions.find((question) => question.current)?.id}
+        practice={practice}
+        reload={reload}
+        inputMode={inputMode}
+        setInputMode={setInputMode}
+      />
     </PageColumns>
   )
 }
 
 type Mode = 'view' | 'reanswer' | 'edit'
 type InputMode = 'voice' | 'text'
+
+function nextHint(practice: Practice, feedback: Feedback): string | undefined {
+  const clarify = feedback.nextStep === 'CLARIFY_CHANGE'
+  if (practice.hasNextTopic === false) {
+    return clarify
+      ? '기본 질문을 모두 봤어요. 두 답변의 조건이 달랐는지 확인하거나 연습을 마칠 수 있어요.'
+      : '기본 질문을 모두 봤어요. 꼬리질문을 받거나 연습을 마칠 수 있어요.'
+  }
+  if (clarify) return '앞선 답변과 이번 답변의 조건이 달랐는지 이어서 확인해 보세요.'
+  if (feedback.nextStep === 'NEXT_TOPIC') {
+    return practice.startMode === 'CS'
+      ? '이 개념은 충분히 설명했어요. 같은 분야의 다른 개념으로 넘어가 보세요.'
+      : '이 주제는 충분히 설명했어요. 다음 주제로 넘어가 보세요.'
+  }
+  if (!feedback.suggestion) return '이번 답변은 지금처럼 말해도 충분해요. 이어서 질문을 받아 보세요.'
+}
 
 /** 오류 코드별 안내. 그 밖의 오류는 서버가 준 문구를 쓴다. */
 function messageOf(error: unknown): string {
@@ -108,11 +154,17 @@ const UNAVAILABLE_MESSAGE = {
   unsupported: '이 브라우저에서는 녹음할 수 없어 글로 답하도록 바꿨어요.',
 } as const
 
-function InProgressView({ practice, reload }: { practice: Practice; reload: () => Promise<void> }) {
+type InProgressProps = {
+  practice: Practice
+  reload: () => Promise<void>
+  inputMode: InputMode
+  setInputMode: (mode: InputMode) => void
+}
+
+function InProgressView({ practice, reload, inputMode, setInputMode }: InProgressProps) {
   const navigate = useNavigate()
+  const [recording, setRecording] = useState(false)
   const [mode, setMode] = useState<Mode>('view')
-  // 음성이 기본이고 텍스트는 대체 수단이다(기획 3절). 녹음할 수 없는 브라우저는 처음부터 글로 답한다.
-  const [inputMode, setInputMode] = useState<InputMode>(() => (isRecordingSupported() ? 'voice' : 'text'))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // 같은 제출을 다시 보낼 때(네트워크 오류 등) 같은 값을 써서 서버가 한 번만 저장하게 한다.
@@ -141,7 +193,7 @@ function InProgressView({ practice, reload }: { practice: Practice; reload: () =
   const onFollowUpFinished = useCallback(
     (detail: { status: string }) => {
       if (detail.status !== 'SUCCEEDED') {
-        setError('꼬리질문을 만들지 못했어요. 다시 요청하거나 질문을 넘겨 보세요.')
+        setError('꼬리질문을 만들지 못했어요. 잠시 후 다시 요청해 주세요.')
       }
       void reload()
     },
@@ -152,7 +204,7 @@ function InProgressView({ practice, reload }: { practice: Practice; reload: () =
   const onMicUnavailable = useCallback((reason: keyof typeof UNAVAILABLE_MESSAGE) => {
     setInputMode('text')
     setError(UNAVAILABLE_MESSAGE[reason])
-  }, [])
+  }, [setInputMode])
 
   /** 요청 하나를 실행하고 상세를 다시 읽는다. 409·404 등은 안내 문구로 바꾼다. */
   const run = async (action: () => Promise<unknown>): Promise<boolean> => {
@@ -160,12 +212,17 @@ function InProgressView({ practice, reload }: { practice: Practice; reload: () =
     setError(null)
     try {
       await action()
+      await reload()
       return true
     } catch (caught) {
       setError(messageOf(caught))
+      // 연결이 끊겼을 때 상세까지 다시 읽으면 작성 중인 답변과 녹음이 사라진다.
+      if (caught instanceof ApiError && (caught.status === 409 || caught.status === 404)) {
+        setMode('view')
+        await reload()
+      }
       return false
     } finally {
-      await reload()
       setBusy(false)
     }
   }
@@ -190,7 +247,7 @@ function InProgressView({ practice, reload }: { practice: Practice; reload: () =
     const succeeded = await run(() =>
       practiceApi.revise(attempt.id, attempt.currentRevision.revisionNo, content),
     )
-    setMode('view')
+    if (succeeded) setMode('view')
     return succeeded
   }
 
@@ -206,12 +263,18 @@ function InProgressView({ practice, reload }: { practice: Practice; reload: () =
   }
 
   const showForm = !latest || mode === 'reanswer'
-  const feedbackReady = transcribed && latest.feedback != null
+  const latestFeedback = currentFeedback(latest)
+  const activeFeedback = mode === 'view' && !followUpPending ? latestFeedback : null
+  const hasNextTopic = practice.hasNextTopic !== false
+  const suggestTopic = hasNextTopic && activeFeedback?.nextStep === 'NEXT_TOPIC'
+  const suggestRetry = activeFeedback?.suggestion && activeFeedback.nextStep !== 'CLARIFY_CHANGE' && !suggestTopic
+  const topicLabel = practice.startMode === 'CS' ? '다른 개념으로' : '다음 주제로'
+  const nextTopic = () => void run(() => practiceApi.skip(current.id))
   const submitLabel = latest ? '다시 답하기' : '답변 제출'
   const cancel = latest ? () => setMode('view') : undefined
 
   return (
-    <div className={styles.page}>
+    <div className={styles.page} data-recording={recording || undefined}>
       {previous.length > 0 && <PreviousQuestions questions={previous} />}
 
       <Card key={current.id} reveal className={styles.questionCard} aria-label="현재 질문">
@@ -221,6 +284,11 @@ function InProgressView({ practice, reload }: { practice: Practice; reload: () =
             {current.sourceKind === 'FOLLOW_UP' && (
               <Badge tone="neutral" icon={CornerDownRight}>
                 이어진 질문
+              </Badge>
+            )}
+            {practice.startMode === 'CS' && (
+              <Badge tone="neutral" icon={Cpu}>
+                {practiceModeLabel(practice)}
               </Badge>
             )}
             {practice.resume && (
@@ -234,7 +302,7 @@ function InProgressView({ practice, reload }: { practice: Practice; reload: () =
               </Badge>
             )}
           </div>
-          {speech.available && (
+          {speech.available && !recording && (
             <IconButton
               icon={speech.enabled ? Volume2 : VolumeX}
               label={speech.enabled ? '질문 읽어 주기 끄기' : '질문 읽어 주기 켜기'}
@@ -247,6 +315,23 @@ function InProgressView({ practice, reload }: { practice: Practice; reload: () =
         {current.sourceQuote && <SourceQuote quote={current.sourceQuote} />}
       </Card>
 
+      {mode === 'reanswer' && transcribed && (
+        <div className={styles.reminder}>
+          {latestFeedback?.suggestion && (
+            <div className={styles.tip}>
+              <span className={styles.tipLabel}><Lightbulb size={16} aria-hidden="true" />이번에 바꿔 볼 한 가지</span>
+              {latestFeedback.suggestion}
+            </div>
+          )}
+          <details>
+            <summary className={`${styles.label} ${styles.summary}`}>
+              <ChevronRight className={styles.chevron} size={16} aria-hidden="true" />
+              직전 답변 보기
+            </summary>
+            <p className={styles.answerText}>{latest.currentRevision.content}</p>
+          </details>
+        </div>
+      )}
       {error && <ErrorBanner>{error}</ErrorBanner>}
 
       {showForm ? (
@@ -258,6 +343,7 @@ function InProgressView({ practice, reload }: { practice: Practice; reload: () =
             onUseText={() => setInputMode('text')}
             onUnavailable={onMicUnavailable}
             onRecordingStart={speech.stop}
+            onRecordingChange={setRecording}
             onCancel={cancel}
           />
         ) : (
@@ -303,6 +389,11 @@ function InProgressView({ practice, reload }: { practice: Practice; reload: () =
           </Card>
           <FeedbackView
             attempt={latest}
+            nextHint={activeFeedback ? nextHint(practice, activeFeedback) : undefined}
+            previousQuestions={
+              activeFeedback?.nextStep === 'CLARIFY_CHANGE' && current.sourceKind === 'FOLLOW_UP' ? previous : undefined
+            }
+            previousSuggestion={currentFeedback(current.attempts.at(-2))?.suggestion}
             slow={feedback.slow}
             busy={busy}
             animate={awaitedRevisionId === latest.currentRevision.id}
@@ -328,31 +419,50 @@ function InProgressView({ practice, reload }: { practice: Practice; reload: () =
         </Card>
       )}
 
-      {!showForm && mode === 'view' && feedbackReady && !followUpPending && (
+      {activeFeedback && transcribed && (
         <div className={styles.actions}>
+          {suggestTopic ? (
+            <Button icon={ArrowRight} onClick={nextTopic} disabled={busy}>
+              {topicLabel}
+            </Button>
+          ) : (
+            <Button
+              variant={suggestRetry ? 'primary' : 'secondary'}
+              icon={RotateCcw}
+              onClick={() => setMode('reanswer')}
+              disabled={busy}
+            >
+              다시 답하기
+            </Button>
+          )}
           <Button
+            variant={suggestRetry || suggestTopic ? 'secondary' : 'primary'}
             icon={MessageCirclePlus}
             onClick={() => void run(() => practiceApi.requestFollowUp(practice.id, latest.currentRevision.id))}
             disabled={busy}
           >
-            이어서 질문 받기
-          </Button>
-          <Button variant="secondary" icon={RotateCcw} onClick={() => setMode('reanswer')} disabled={busy}>
-            다시 답하기
+            {suggestTopic ? '꼬리질문 받기' : '이어서 질문 받기'}
           </Button>
         </div>
       )}
 
+      {!hasNextTopic && !latest && !recording && (
+        <p className={styles.caption}>기본 질문을 모두 봤어요. 이 질문에 답하거나 연습을 마칠 수 있어요.</p>
+      )}
       <div className={styles.secondaryActions}>
-        {!followUpPending && (
+        {suggestTopic ? (
+          <Button variant="ghost" size="sm" icon={RotateCcw} onClick={() => setMode('reanswer')} disabled={busy}>
+            다시 답하기
+          </Button>
+        ) : !followUpPending && hasNextTopic && (
           <Button
             variant="ghost"
             size="sm"
-            icon={SkipForward}
-            onClick={() => void run(() => practiceApi.skip(current.id))}
+            icon={latest ? ArrowRight : SkipForward}
+            onClick={nextTopic}
             disabled={busy}
           >
-            질문 넘기기
+            {latest ? topicLabel : '질문 넘기기'}
           </Button>
         )}
         <Button variant="ghost" size="sm" icon={Flag} onClick={() => void complete()} disabled={busy}>
@@ -409,16 +519,6 @@ function TranscriptionStatus({
   )
 }
 
-/** 이력서 질문의 근거 문장. 서버가 이력서 원문에서 찾은 그대로라 고치지 않고 보여 준다. */
-function SourceQuote({ quote }: { quote: string }) {
-  return (
-    <figure className={styles.quote}>
-      <figcaption className={styles.label}>이력서에서 가져온 문장</figcaption>
-      <blockquote className={styles.quoteText}>{quote}</blockquote>
-    </figure>
-  )
-}
-
 function PreviousQuestions({ questions }: { questions: Question[] }) {
   return (
     <details className={styles.previousCard}>
@@ -435,55 +535,5 @@ function PreviousQuestions({ questions }: { questions: Question[] }) {
         ))}
       </ol>
     </details>
-  )
-}
-
-/** 마친 연습의 기록. 질문마다 모든 답변 시도와, 각 시도의 현재 버전에 맞는 피드백을 보여 준다. */
-function RecordView({ practice }: { practice: Practice }) {
-  return (
-    <div className={styles.page}>
-      <div>
-        <h1 className={styles.title}>연습 기록</h1>
-        <p className={styles.caption}>
-          {formatDateTime(practice.createdAt)} 시작
-          {practice.completedAt && ` · ${formatDateTime(practice.completedAt)} 마침`}
-          {practice.resume && ` · ${practice.resume.title} · ${practice.resume.experienceName}`}
-        </p>
-      </div>
-      {practice.readOnlyReason === 'RESUME_DELETED' && (
-        <Card tone="soft" role="status">
-          <p className={styles.observation}>이력서를 지워서 이 연습은 기록만 볼 수 있어요. 녹음 듣기와 연습 삭제는 할 수 있어요.</p>
-        </Card>
-      )}
-      {practice.questions.map((question) => (
-        <Card key={question.id} className={styles.questionCard}>
-          <div className={styles.badgeRow}>
-            <Badge>질문 {question.orderNo}</Badge>
-            {question.skipped && <Badge tone="neutral">넘긴 질문</Badge>}
-          </div>
-          <h2 className={styles.question}>{question.content}</h2>
-          {question.sourceQuote && <SourceQuote quote={question.sourceQuote} />}
-          {question.attempts.map((attempt) => (
-            <div key={attempt.id} className={styles.attempt}>
-              <span className={styles.label}>
-                {attempt.attemptNo}번째 답변
-                {attempt.inputMode === 'VOICE' && ' · 음성'}
-                {hasRevision(attempt) && attempt.currentRevision.revisionNo > 1 && ' · 고친 답변'}
-              </span>
-              {attempt.recording && <RecordingPlayer answerId={attempt.id} durationMs={attempt.recording.durationMs} />}
-              {hasRevision(attempt) ? (
-                <>
-                  <p className={styles.answerText}>{attempt.currentRevision.content}</p>
-                  <FeedbackView attempt={attempt} />
-                </>
-              ) : (
-                <p className={styles.caption}>글로 옮기지 못한 녹음이에요.</p>
-              )}
-            </div>
-          ))}
-        </Card>
-      ))}
-      <Link to="/">새 연습 시작하기</Link>
-    </div>
   )
 }
