@@ -38,21 +38,20 @@ public class UserAccountService {
     }
 
     /**
-     * 사용자별 개수 상한을 세는 동안 같은 사용자의 다른 저장을 기다리게 한다. 호출한 트랜잭션이 끝날 때 풀린다.
-     * 개수를 센 뒤 저장하기 사이에 다른 저장이 끼면 상한을 넘을 수 있어서다. 잠금이 바로 풀리지 않도록
-     * 저장과 같은 트랜잭션 안에서만 부른다.
+     * 연습 생성·이력서 저장을 탈퇴와 한 줄로 세운다. 사용자 행을 먼저 잠그고 저장이 끝날 때까지 유지한다.
+     * 같은 사용자의 이력서 개수 상한 확인과 저장 사이에도 다른 저장이 끼지 못한다.
      *
      * @throws BusinessException 그 사이 탈퇴한 사용자면 {@code LOGIN_REQUIRED}
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public void lockForLimitCheck(long userId) {
+    public void lockActiveUser(long userId) {
         if (!userRepository.lockForUpdate(userId)) {
             throw new BusinessException(ErrorCode.LOGIN_REQUIRED);
         }
     }
 
     /**
-     * 탈퇴하는 동안 같은 사용자의 상한 확인(이력서 저장 등)과 다른 탈퇴 요청을 기다리게 한다.
+     * 탈퇴하는 동안 같은 사용자의 연습 생성·이력서 저장과 다른 탈퇴 요청을 기다리게 한다.
      *
      * @return 이미 탈퇴했으면 {@code false}
      */

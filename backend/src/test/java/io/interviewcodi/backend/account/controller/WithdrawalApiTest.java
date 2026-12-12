@@ -1,18 +1,30 @@
 package io.interviewcodi.backend.account.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
 import io.interviewcodi.backend.TestcontainersConfiguration;
+import io.interviewcodi.backend.account.service.WithdrawalService;
 import io.interviewcodi.backend.auth.TestLogin;
+import io.interviewcodi.backend.common.error.BusinessException;
+import io.interviewcodi.backend.common.error.ErrorCode;
+import io.interviewcodi.backend.practice.dto.CreatePracticeRequest;
+import io.interviewcodi.backend.practice.service.PracticeService;
 import io.interviewcodi.backend.user.service.UserAccountService;
 import jakarta.servlet.http.Cookie;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -26,6 +38,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.session.SessionRepository;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 탈퇴를 HTTP API로 확인한다. 지운 자료의 파기는 다루지 않는다.
@@ -51,6 +64,15 @@ class WithdrawalApiTest {
 
     @Autowired
     private SessionRepository<?> sessionRepository;
+
+    @Autowired
+    private TransactionTemplate transactions;
+
+    @Autowired
+    private PracticeService practiceService;
+
+    @Autowired
+    private WithdrawalService withdrawalService;
 
     private long kakaoUserId;
     private long myUserId;
@@ -86,6 +108,66 @@ class WithdrawalApiTest {
                 .param("resumeId", resumeId)
                 .query(String.class)
                 .list()).hasSize(2).containsOnly("DISCARDED:USER_WITHDRAWN");
+    }
+
+    @Test
+    @DisplayName("탈퇴가 먼저 잠그면 동시에 들어온 연습 생성은 탈퇴 확정 후 거절된다")
+    void withdrawalBlocksPracticeCreation() throws Exception {
+        CreatePracticeRequest request = new CreatePracticeRequest("EXPERIENCE", null, null);
+        race(() -> withdrawalService.withdraw(myUserId),
+                () -> assertThatThrownBy(() -> practiceService.create(myUserId, request))
+                        .isInstanceOfSatisfying(BusinessException.class,
+                                ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.LOGIN_REQUIRED)));
+
+        assertThat(practiceDeletionStates()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("연습 생성이 먼저 잠그면 탈퇴가 저장을 기다렸다가 그 연습까지 지운다")
+    void withdrawalIncludesConcurrentPractice() throws Exception {
+        CreatePracticeRequest request = new CreatePracticeRequest("EXPERIENCE", null, null);
+        race(() -> practiceService.create(myUserId, request), () -> withdrawalService.withdraw(myUserId));
+
+        assertThat(practiceDeletionStates()).containsExactly(true);
+    }
+
+    @Test
+    @DisplayName("탈퇴한 사용자의 세션이 남아 있어도 두 시작 방식 모두 401로 거절한다")
+    void rejectsStaleSessionForBothStartModes() throws Exception {
+        withdrawalService.withdraw(myUserId);
+        Cookie stale = TestLogin.sessionCookie(sessionRepository, myUserId);
+
+        for (String body : List.of("{\"startMode\":\"EXPERIENCE\"}",
+                "{\"startMode\":\"RESUME\",\"resumeId\":1,\"experienceId\":1}")) {
+            mockMvc.perform(write(post("/api/practices"), stale).content(body))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("LOGIN_REQUIRED"));
+        }
+        assertThat(practiceDeletionStates()).isEmpty();
+    }
+
+    // 두 번째 트랜잭션이 실제로 첫 번째 트랜잭션을 기다리는지 확인한 뒤 첫 번째를 커밋한다.
+    private void race(Runnable first, Runnable second) throws Exception {
+        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            Future<?> waiting = transactions.execute(status -> {
+                first.run();
+                Future<?> task = executor.submit(second);
+                await().pollInSameThread().atMost(5, TimeUnit.SECONDS).until(() -> jdbcClient.sql("""
+                                select exists (
+                                    select 1 from pg_locks
+                                    where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))
+                                )
+                                """)
+                        .query(Boolean.class).single());
+                return task;
+            });
+            waiting.get(5, TimeUnit.SECONDS);
+        }
+    }
+
+    private List<Boolean> practiceDeletionStates() {
+        return jdbcClient.sql("select deleted_at is not null from practices where user_id = :userId")
+                .param("userId", myUserId).query(Boolean.class).list();
     }
 
     @Test
