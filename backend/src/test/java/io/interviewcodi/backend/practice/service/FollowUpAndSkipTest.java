@@ -235,8 +235,8 @@ class FollowUpAndSkipTest {
         mockMvc.perform(get("/api/practices/{id}", practiceId).cookie(me))
                 .andExpect(jsonPath("$.questions.length()").value(ExperienceQuestion.values().length))
                 .andExpect(jsonPath("$.questions[0].skipped").value(true))
-                .andExpect(jsonPath("$.questions[4].skipped").value(false))
-                .andExpect(jsonPath("$.questions[4].current").value(true));
+                .andExpect(jsonPath("$.questions[-1].skipped").value(false))
+                .andExpect(jsonPath("$.questions[-1].current").value(true));
         mockMvc.perform(write(post("/api/questions/{id}/answers", first), me)
                         .content("{\"clientRequestId\":\"" + UUID.randomUUID() + "\",\"content\":\"답변\"}"))
                 .andExpect(status().isConflict())
