@@ -88,8 +88,9 @@ public class AiRequestProcessingService {
         } catch (AiGenerationException ex) {
             outcome = queue.fail(request, ex.getErrorType());
         } catch (RuntimeException ex) {
-            // 예상하지 못한 오류도 같은 재시도 규칙을 따른다. 원인은 로그로만 남긴다.
-            log.error("Unexpected error while processing AI request {}", request.id(), ex);
+            // 예외 메시지와 원인에는 응답 본문이나 사용자 자료가 포함될 수 있다.
+            log.error("Unexpected error while processing AI request {} ({}): {}", request.id(), request.kind(),
+                    ex.getClass().getSimpleName());
             outcome = queue.fail(request, ex.getClass().getSimpleName());
         }
         log.info("AI request {} ({}, attempt {}) -> {}", request.id(), request.kind(), request.attemptCount(),

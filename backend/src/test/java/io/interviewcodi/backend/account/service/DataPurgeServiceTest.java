@@ -1,7 +1,9 @@
 package io.interviewcodi.backend.account.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -24,8 +26,11 @@ import io.interviewcodi.backend.practice.client.ResumeAnalyzer.GeneratedResumeQu
 import io.interviewcodi.backend.practice.client.SpeechToTextClient;
 import io.interviewcodi.backend.practice.client.SpeechToTextClient.Transcription;
 import io.interviewcodi.backend.practice.service.AiRequestProcessingService;
+import io.interviewcodi.backend.practice.storage.RecordingStorage;
 import io.interviewcodi.backend.user.service.UserAccountService;
 import jakarta.servlet.http.Cookie;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -44,8 +49,10 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.session.SessionRepository;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 지운 자료의 파기. 자료는 API로 만들고 지운 뒤, 삭제 시각을 과거로 옮겨 보관 기간(30일)이 지난 상태를 만든다.
@@ -88,6 +95,9 @@ class DataPurgeServiceTest {
 
     @Value("${practice.recording.local-dir}")
     private Path recordingRoot;
+
+    @MockitoSpyBean
+    private RecordingStorage recordingStorage;
 
     @MockitoBean
     private ResumeAnalyzer resumeAnalyzer;
@@ -168,6 +178,58 @@ class DataPurgeServiceTest {
         assertThat(recording).doesNotExist();
         assertThat(count("practices", "id", recentlyDeleted)).as("지운 지 30일이 안 됐다").isEqualTo(1);
         assertThat(count("practices", "id", alive)).isEqualTo(1);
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("삭제 시각이 정확히 30일 전이면 보관하고 30일을 넘긴 연습부터 파기한다")
+    void purgesOnlyAfterRetention() throws Exception {
+        // 한 트랜잭션에서 PostgreSQL의 now()가 같으므로 실행 시간에 영향받지 않는다.
+        long practiceId = createExperiencePractice();
+        deletePractice(practiceId);
+        jdbcClient.sql("update practices set deleted_at = now() - interval '720 hours' where id = :id")
+                .param("id", practiceId).update();
+
+        dataPurgeService.purgeExpired();
+
+        assertThat(count("practices", "id", practiceId)).isEqualTo(1);
+        jdbcClient.sql("update practices set deleted_at = deleted_at - interval '1 microsecond' where id = :id")
+                .param("id", practiceId).update();
+        dataPurgeService.purgeExpired();
+
+        assertThat(count("practices", "id", practiceId)).isZero();
+    }
+
+    @Test
+    @DisplayName("녹음 파일 삭제가 실패하면 연습과 하위 행을 복구하고 다음 실행에서 파일까지 파기한다")
+    void retriesFailedRecordingDeletion() throws Exception {
+        long practiceId = createExperiencePractice();
+        long questionId = currentQuestionId(practiceId);
+        Path recording = submitVoiceAnswer(questionId);
+        String key = recordingRoot.relativize(recording).toString();
+        deletePractice(practiceId);
+        backdate("practices", practiceId, 31);
+        UncheckedIOException failure = new UncheckedIOException(new IOException("녹음 파일 삭제 실패"));
+        doThrow(failure).doCallRealMethod().when(recordingStorage).delete(key);
+
+        assertThatThrownBy(dataPurgeService::purgeExpired).isSameAs(failure);
+
+        assertThat(count("practices", "id", practiceId)).isEqualTo(1);
+        assertThat(count("questions", "practice_id", practiceId)).isEqualTo(1);
+        assertThat(count("answers", "question_id", questionId)).isEqualTo(1);
+        assertThat(count("ai_requests", "practice_id", practiceId)).isEqualTo(1);
+        assertThat(count("recordings", "storage_key", key)).isEqualTo(1);
+        assertThat(recording).exists();
+        mockMvc.perform(get("/api/practices/{id}", practiceId).cookie(me)).andExpect(status().isNotFound());
+
+        dataPurgeService.purgeExpired();
+
+        assertThat(count("practices", "id", practiceId)).isZero();
+        assertThat(count("questions", "practice_id", practiceId)).isZero();
+        assertThat(count("answers", "question_id", questionId)).isZero();
+        assertThat(count("ai_requests", "practice_id", practiceId)).isZero();
+        assertThat(count("recordings", "storage_key", key)).isZero();
+        assertThat(recording).doesNotExist();
     }
 
     @Test

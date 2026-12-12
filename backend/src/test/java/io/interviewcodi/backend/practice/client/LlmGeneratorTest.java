@@ -19,6 +19,9 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -120,6 +123,31 @@ class LlmGeneratorTest {
                     .extracting("errorType").isEqualTo(expected);
         }
         assertThat(calls).extracting(LlmCall::status).containsExactly("HTTP_429", "incomplete", "completed");
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    @DisplayName("두 제공자의 오류 본문과 알 수 없는 상태 문자열은 로그에 남기지 않는다")
+    void logsOnlySafeStatus(CapturedOutput output) {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer openAi = MockRestServiceServer.bindTo(builder).build();
+        OpenAiClient openAiClient = new OpenAiClient(builder, new OpenAiProperties("openai-key", "gpt-6.1-terra",
+                "low", URI.create("https://api.openai.com"), Duration.ofSeconds(30)), calls::add);
+        openAi.expect(requestTo("https://api.openai.com/v1/responses"))
+                .andRespond(withStatus(HttpStatus.BAD_REQUEST).body("private-openai-body"));
+        gemini.expect(requestTo(URL)).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS).body("private-gemini-body"));
+        gemini.expect(requestTo(URL))
+                .andRespond(withSuccess("{\"status\":\"private-status\"}", MediaType.APPLICATION_JSON));
+
+        for (StructuredLlmClient provider : List.of(openAiClient, client, client)) {
+            assertThatThrownBy(() -> new LlmFeedbackGenerator(provider)
+                    .generate(new FeedbackInput("질문", "private-answer", null)))
+                    .isInstanceOf(AiGenerationException.class);
+        }
+
+        assertThat(output.getAll()).contains("HTTP_400", "HTTP_429", "status=unknown")
+                .doesNotContain("private-openai-body", "private-gemini-body", "private-status", "private-answer",
+                        "openai-key", "test-key");
     }
 
     @Test

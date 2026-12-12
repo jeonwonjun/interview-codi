@@ -55,7 +55,7 @@ public class ResumeService {
         }
         String title = normalizeTitle(request.title());
         String content = normalizeContent(request.content());
-        userAccountService.lockForLimitCheck(userId);
+        userAccountService.lockActiveUser(userId);
 
         // 같은 저장을 다시 보낸 경우(응답을 못 받은 재전송 등): 새로 만들지 않고 처음 결과를 돌려준다.
         Optional<ClientRequestMatch> existing = resumeRepository.findByClientRequestId(userId,

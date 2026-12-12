@@ -45,6 +45,14 @@ public class UserRepository {
                 .isPresent();
     }
 
+    /** 잠근 활성 사용자의 카카오 회원번호를 찾는다. */
+    public Optional<Long> findKakaoUserId(long userId) {
+        return jdbcClient.sql("select kakao_user_id from users where id = :userId and deleted_at is null")
+                .param("userId", userId)
+                .query(Long.class)
+                .optional();
+    }
+
     /** 탈퇴하지 않은 사용자를 찾는다. */
     public Optional<Long> findActiveIdByKakaoUserId(long kakaoUserId) {
         return jdbcClient.sql("select id from users where kakao_user_id = :kakaoUserId and deleted_at is null")

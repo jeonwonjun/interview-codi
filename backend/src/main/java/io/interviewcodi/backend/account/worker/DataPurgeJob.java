@@ -30,7 +30,7 @@ class DataPurgeJob {
         try {
             dataPurgeService.purgeExpired();
         } catch (RuntimeException ex) {
-            log.error("Data purge failed; retrying at the next run", ex);
+            log.error("Data purge failed ({}), retrying at the next run", ex.getClass().getSimpleName());
         }
     }
 }

@@ -10,6 +10,7 @@ public enum ErrorCode {
     INVALID_REQUEST(HttpStatus.BAD_REQUEST, "요청 형식이 올바르지 않습니다."),
     LOGIN_REQUIRED(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다."),
     FORBIDDEN_ORIGIN(HttpStatus.FORBIDDEN, "허용하지 않은 출처의 요청입니다."),
+    KAKAO_UNLINK_FAILED(HttpStatus.BAD_GATEWAY, "카카오 연결을 끊지 못했어요. 잠시 후 다시 시도해 주세요."),
 
     UNSUPPORTED_START_MODE(HttpStatus.BAD_REQUEST, "지원하지 않는 연습 시작 방식입니다."),
     INVALID_ANSWER_CONTENT(HttpStatus.BAD_REQUEST, "답변은 공백을 제외하고 1자 이상 3,000자 이하로 입력해 주세요."),

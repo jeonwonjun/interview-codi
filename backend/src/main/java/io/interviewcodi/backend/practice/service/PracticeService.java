@@ -24,6 +24,7 @@ import io.interviewcodi.backend.practice.repository.ResumeRepository;
 import io.interviewcodi.backend.practice.repository.ResumeRepository.PracticeResumeRow;
 import io.interviewcodi.backend.practice.repository.ResumeRepository.ResumeQuestionRow;
 import io.interviewcodi.backend.practice.service.PracticeLocker.ProgressLock;
+import io.interviewcodi.backend.user.service.UserAccountService;
 import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Service;
@@ -42,20 +43,23 @@ public class PracticeService {
     private final ResumeRepository resumeRepository;
     private final PracticeLocker practiceLocker;
     private final AnswerAttemptReader answerAttemptReader;
+    private final UserAccountService userAccountService;
 
     PracticeService(PracticeRepository practiceRepository, QuestionRepository questionRepository,
                     AiRequestRepository aiRequestRepository, ResumeRepository resumeRepository,
-                    PracticeLocker practiceLocker, AnswerAttemptReader answerAttemptReader) {
+                    PracticeLocker practiceLocker, AnswerAttemptReader answerAttemptReader,
+                    UserAccountService userAccountService) {
         this.practiceLocker = practiceLocker;
         this.resumeRepository = resumeRepository;
         this.practiceRepository = practiceRepository;
         this.questionRepository = questionRepository;
         this.aiRequestRepository = aiRequestRepository;
         this.answerAttemptReader = answerAttemptReader;
+        this.userAccountService = userAccountService;
     }
 
     /**
-     * 연습과 첫 질문을 함께 저장한다. 질문 없는 연습이 생기지 않는다.
+     * 연습과 첫 질문을 함께 저장한다. 탈퇴와 같은 순서로 사용자 행을 이력서보다 먼저 잠근다.
      * <ul>
      * <li>{@code EXPERIENCE}: 첫 고정 질문</li>
      * <li>{@code RESUME}: 고른 경험의 1번 이력서 질문. 인용문을 질문에 복사한다.</li>
@@ -63,6 +67,7 @@ public class PracticeService {
      */
     @Transactional
     public long create(long userId, CreatePracticeRequest request) {
+        userAccountService.lockActiveUser(userId);
         if (StartMode.EXPERIENCE.name().equals(request.startMode())) {
             long practiceId = practiceRepository.insert(userId, StartMode.EXPERIENCE);
             questionRepository.insertPreset(practiceId, 1, ExperienceQuestion.first());

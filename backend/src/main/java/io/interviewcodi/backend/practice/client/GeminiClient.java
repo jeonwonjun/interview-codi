@@ -72,10 +72,7 @@ public class GeminiClient implements StructuredLlmClient {
                     .retrieve()
                     .body(JsonNode.class);
         } catch (RestClientResponseException ex) {
-            // Google이 돌려준 오류 메시지는 원인 파악에 필요해 남긴다. 우리 요청 본문은 남기지 않는다.
-            String message = ex.getResponseBodyAsString();
-            log.warn("Gemini {} error {}: {}", purpose, ex.getStatusCode().value(),
-                    message.length() > 500 ? message.substring(0, 500) : message);
+            // 오류 본문에 사용자 입력이나 키가 포함될 수 있어 아래 호출 기록에 상태 코드만 남긴다.
             throw failed(purpose, started, "HTTP_" + ex.getStatusCode().value(), ex);
         } catch (ResourceAccessException ex) {
             throw failed(purpose, started, "TIMEOUT", ex);
@@ -124,7 +121,8 @@ public class GeminiClient implements StructuredLlmClient {
                 tokens(usage, "total_input_tokens"), tokens(usage, "total_output_tokens"),
                 tokens(usage, "total_thought_tokens"), status);
         log.info("Gemini {} model={} status={} {}ms tokens in={} out={} thought={}", call.purpose(), call.model(),
-                call.status(), call.latencyMillis(), call.inputTokens(), call.outputTokens(), call.thoughtTokens());
+                call.statusForLog(), call.latencyMillis(), call.inputTokens(), call.outputTokens(),
+                call.thoughtTokens());
         if (listener != null) {
             listener.accept(call);
         }
