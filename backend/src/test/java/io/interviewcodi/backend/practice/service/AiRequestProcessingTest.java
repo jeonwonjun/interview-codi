@@ -33,9 +33,12 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -119,6 +122,21 @@ class AiRequestProcessingTest {
         verify(generator).generate(input.capture());
         assertThat(input.getValue().answer()).isEqualTo("예약 기능을 맡았습니다.");
         assertThat(input.getValue().previousSuggestion()).isNull();
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    @DisplayName("예상하지 못한 처리 오류에서도 예외 원문과 원인 대신 요청 번호와 오류 종류만 로그에 남긴다")
+    void logsOnlyUnexpectedErrorType(CapturedOutput output) throws Exception {
+        when(generator.generate(any())).thenThrow(
+                new IllegalStateException("private-answer", new IllegalArgumentException("private-cause")));
+        Submitted submitted = submitAnswer(createPractice(me), "private-answer", me);
+
+        assertThat(processing.processNext()).isTrue();
+
+        assertThat(requestColumn(submitted.requestId(), "last_error")).isEqualTo("IllegalStateException");
+        assertThat(output.getAll()).contains("AI request " + submitted.requestId(), "IllegalStateException")
+                .doesNotContain("private-answer", "private-cause");
     }
 
     @Test

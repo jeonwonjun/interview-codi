@@ -85,7 +85,8 @@ class AiRequestWorker implements SmartLifecycle {
                 return;
             } catch (RuntimeException ex) {
                 // DB 연결 실패 등. 잠시 쉬고 다시 시도한다.
-                log.error("AI request worker slot failed; retrying after {}", pollInterval, ex);
+                log.error("AI request worker slot failed ({}), retrying after {}", ex.getClass().getSimpleName(),
+                        pollInterval);
                 sleepQuietly();
             }
         }

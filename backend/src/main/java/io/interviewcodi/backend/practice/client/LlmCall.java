@@ -10,4 +10,12 @@ package io.interviewcodi.backend.practice.client;
  */
 public record LlmCall(String model, String purpose, long latencyMillis, int inputTokens, int outputTokens,
                       int thoughtTokens, String status) {
+
+    /** 제공자가 보낸 상태 필드에 예상하지 못한 문자열이 들어와도 본문은 노출하지 않는다. */
+    String statusForLog() {
+        return switch (status) {
+            case "completed", "failed", "incomplete", "cancelled", "in_progress", "queued", "TIMEOUT" -> status;
+            default -> status.matches("HTTP_[0-9]{3}") ? status : "unknown";
+        };
+    }
 }

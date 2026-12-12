@@ -17,10 +17,13 @@ import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -156,6 +159,22 @@ class KakaoLoginFlowTest {
 
         assertThat(callback.headers().firstValue("Location")).hasValue("/?login=error");
         assertThat(getMe(start.sessionCookie()).statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    @DisplayName("카카오 오류와 예외 메시지의 원문은 남기지 않고 실패 종류만 기록한다")
+    void logsOnlyFailureType(CapturedOutput output) throws Exception {
+        LoginStart denied = startLogin();
+        callback("error=private-callback&state=" + denied.param("state"), denied.sessionCookie());
+
+        LoginStart failed = startLogin();
+        when(kakaoOAuthClient.fetchKakaoUserId(anyString(), anyString(), anyString()))
+                .thenThrow(new ResourceAccessException("private-token"));
+        callback("code=auth-code&state=" + failed.param("state"), failed.sessionCookie());
+
+        assertThat(output.getAll()).contains("authorization_error", "ResourceAccessException")
+                .doesNotContain("private-callback", "private-token");
     }
 
     @Test

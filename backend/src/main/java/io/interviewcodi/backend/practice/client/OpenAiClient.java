@@ -67,10 +67,7 @@ public class OpenAiClient implements StructuredLlmClient {
                     .retrieve()
                     .body(JsonNode.class);
         } catch (RestClientResponseException ex) {
-            // OpenAI가 돌려준 오류 메시지는 원인 파악에 필요해 남긴다. 우리 요청 본문은 남기지 않는다.
-            String message = ex.getResponseBodyAsString();
-            log.warn("OpenAI {} error {}: {}", purpose, ex.getStatusCode().value(),
-                    message.length() > 500 ? message.substring(0, 500) : message);
+            // 오류 본문에 사용자 입력이나 키가 포함될 수 있어 아래 호출 기록에 상태 코드만 남긴다.
             throw failed(purpose, started, "HTTP_" + ex.getStatusCode().value(), ex);
         } catch (ResourceAccessException ex) {
             throw failed(purpose, started, "TIMEOUT", ex);
@@ -129,7 +126,8 @@ public class OpenAiClient implements StructuredLlmClient {
                 usage == null ? 0 : usage.path("output_tokens").asInt(0),
                 usage == null ? 0 : usage.path("output_tokens_details").path("reasoning_tokens").asInt(0), status);
         log.info("OpenAI {} model={} status={} {}ms tokens in={} out={} reasoning={}", call.purpose(), call.model(),
-                call.status(), call.latencyMillis(), call.inputTokens(), call.outputTokens(), call.thoughtTokens());
+                call.statusForLog(), call.latencyMillis(), call.inputTokens(), call.outputTokens(),
+                call.thoughtTokens());
         if (listener != null) {
             listener.accept(call);
         }

@@ -176,7 +176,7 @@ public class VoiceAnswerService {
             recordingStorage.delete(storageKey);
         } catch (RuntimeException ex) {
             // 지우지 못해도 DB가 가리키지 않는 파일이라 접근할 수 없다. 정리 작업에서 다시 지운다.
-            log.warn("Failed to delete orphan recording {}", storageKey, ex);
+            log.warn("Failed to delete orphan recording: {}", ex.getClass().getSimpleName());
         }
     }
 

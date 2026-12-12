@@ -25,6 +25,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -105,7 +106,12 @@ class KakaoLoginController {
         }
         // 사용자가 동의 화면에서 취소하면 error=access_denied로 돌아온다.
         if (error != null || code == null) {
-            log.info("Kakao login not completed: error={}", error);
+            String reason = switch (error) {
+                case null -> "missing_code";
+                case "access_denied" -> "access_denied";
+                default -> "authorization_error";
+            };
+            log.info("Kakao login not completed: error={}", reason);
             return redirect(LOGIN_ERROR_URI);
         }
 
@@ -113,8 +119,11 @@ class KakaoLoginController {
         try {
             long kakaoUserId = kakaoOAuthClient.fetchKakaoUserId(code, pending.codeVerifier(), pending.redirectUri());
             userId = userAccountService.findOrCreateByKakaoUserId(kakaoUserId);
+        } catch (RestClientResponseException ex) {
+            log.warn("Kakao login failed: HTTP {}", ex.getStatusCode().value());
+            return redirect(LOGIN_ERROR_URI);
         } catch (RestClientException | KakaoLoginException ex) {
-            log.warn("Kakao login failed", ex);
+            log.warn("Kakao login failed: {}", ex.getClass().getSimpleName());
             return redirect(LOGIN_ERROR_URI);
         }
 
