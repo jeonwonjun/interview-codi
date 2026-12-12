@@ -1,42 +1,85 @@
 package io.interviewcodi.backend.practice.client;
 
+import io.interviewcodi.backend.practice.domain.InterviewStep;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
-/** LLM으로 꼬리질문을 만든다. 프롬프트는 {@code prompts/follow-up-v1.md}. */
+/** 답변 속 근거를 확인하고 이번 면접에서 아직 하지 않은 질문 하나를 남긴다. */
 public class LlmFollowUpQuestionGenerator implements FollowUpQuestionGenerator {
 
-    static final String PROMPT = "follow-up-v1";
+    static final String PROMPT = "follow-up-v6";
+    private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final int MAX_OUTPUT_TOKENS = 1_024;
-    private static final Map<String, Object> SCHEMA = Map.of(
-            "type", "object",
-            "properties", Map.of("question", Map.of("type", "string", "description", "꼬리질문 한 문장")),
-            "required", List.of("question"),
-            "additionalProperties", false);
+    private static final int MAX_PROMPT_QUESTIONS = 16;
+    private static final List<String> PROJECT = List.of("CLARIFY", "ROLE", "DECISION", "VERIFY", "TRADEOFF");
+    private static final List<String> CS = List.of("CLARIFY", "MECHANISM", "APPLY", "EDGE_CASE");
 
     private final StructuredLlmClient client;
     private final String systemInstruction = PromptLoader.load(PROMPT);
-    private final String generatorName;
 
     public LlmFollowUpQuestionGenerator(StructuredLlmClient client) {
         this.client = client;
-        this.generatorName = client.model() + "/" + PROMPT;
     }
 
     @Override
     public GeneratedQuestion generate(FollowUpInput input) {
-        StringBuilder prompt = new StringBuilder()
-                .append("이미 한 질문:\n");
-        input.askedQuestions().forEach(question -> prompt.append("- ").append(question).append('\n'));
-        prompt.append("\n방금 답한 질문: ").append(input.question()).append("\n\n")
-                .append("답변: ").append(input.answer()).append('\n');
-        JsonNode json = client.generateJson("follow-up", systemInstruction, prompt.toString(), "follow_up_question",
-                SCHEMA, MAX_OUTPUT_TOKENS);
+        List<String> routes = routes(input);
+        JsonNode json = client.generateJson("follow-up", systemInstruction, prompt(input), "follow_up_question",
+                schema(routes), MAX_OUTPUT_TOKENS);
         String question = json.path("question").asString("").strip();
-        if (question.isEmpty()) {
+        String evidence = json.path("evidence").asString("").strip();
+        String route = json.path("route").asString("");
+        String prior = json.path("priorEvidence").asString("").strip();
+        boolean supported = input.nextStep() == InterviewStep.CLARIFY_CHANGE
+                ? AnswerEvidence.supportsChange(input.previousTurns(), prior, input.answer(), evidence)
+                : AnswerEvidence.inAnswer(input.answer(), evidence);
+        if (!routes.contains(route) || !supported || !isNewQuestion(input, question)) {
             throw new AiGenerationException("INVALID_OUTPUT", null);
         }
-        return new GeneratedQuestion(question, generatorName);
+        return new GeneratedQuestion(question, client.model() + "/" + PROMPT);
+    }
+
+    private static List<String> routes(FollowUpInput input) {
+        if (input.nextStep() == InterviewStep.CLARIFY_CHANGE) {
+            return List.of("RECONCILE");
+        }
+        return input.csQuestion() == null ? PROJECT : CS;
+    }
+
+    private static String prompt(FollowUpInput input) {
+        List<String> asked = input.askedQuestions();
+        int from = Math.max(0, asked.size() - MAX_PROMPT_QUESTIONS);
+        return JSON.writeValueAsString(new FollowUpInput(input.question(), input.answer(),
+                asked.subList(from, asked.size()), input.previousTurns(), input.suggestionFocus(), input.csQuestion(),
+                input.nextStep(), input.projectGuide()));
+    }
+
+    private static Map<String, Object> schema(List<String> routes) {
+        return Map.of(
+                "type", "object",
+                "properties", Map.of(
+                        "route", Map.of("type", "string", "enum", routes),
+                        "evidence", Map.of("type", "string", "description", "이번 답변에 있는 짧은 연속 구절"),
+                        "priorEvidence", Map.of("type", List.of("string", "null"),
+                                "description", "RECONCILE일 때만 이전 답변에서 가져온 연속 구절. 그 외 null"),
+                        "question", Map.of("type", "string", "description", "꼬리질문 한 문장")),
+                "required", List.of("route", "evidence", "priorEvidence", "question"),
+                "additionalProperties", false);
+    }
+
+    private static boolean isNewQuestion(FollowUpInput input, String question) {
+        if (question.codePointCount(0, question.length()) > 500 || !question.matches("[^?？\\r\\n]+[?？]")) {
+            return false;
+        }
+        String key = normalize(question);
+        return !key.isEmpty() && !key.equals(normalize(input.question()))
+                && input.askedQuestions().stream().noneMatch(asked -> key.equals(normalize(asked)));
+    }
+
+    private static String normalize(String text) {
+        return text.toLowerCase(Locale.ROOT).replaceAll("(?U)\\s+", "").replaceAll("[?!.？！。]+$", "");
     }
 }

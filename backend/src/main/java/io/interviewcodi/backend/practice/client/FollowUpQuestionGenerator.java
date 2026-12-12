@@ -1,5 +1,8 @@
 package io.interviewcodi.backend.practice.client;
 
+import io.interviewcodi.backend.practice.domain.CsQuestionCatalog.Question;
+import io.interviewcodi.backend.practice.domain.ExperienceQuestion.Guide;
+import io.interviewcodi.backend.practice.domain.InterviewStep;
 import java.util.List;
 
 /**
@@ -16,7 +19,20 @@ public interface FollowUpQuestionGenerator {
     /**
      * @param askedQuestions 이 연습에서 이미 한 질문들(같은 질문을 되풀이하지 않도록)
      */
-    record FollowUpInput(String question, String answer, List<String> askedQuestions) {
+    record FollowUpInput(String question, String answer, List<String> askedQuestions, List<Turn> previousTurns,
+                         String suggestionFocus, Question csQuestion, InterviewStep nextStep, Guide projectGuide) {
+
+        public FollowUpInput(String question, String answer, List<String> askedQuestions, List<Turn> previousTurns,
+                             String suggestionFocus, Question csQuestion, InterviewStep nextStep) {
+            this(question, answer, askedQuestions, previousTurns, suggestionFocus, csQuestion, nextStep, null);
+        }
+
+        public FollowUpInput(String question, String answer, List<String> askedQuestions) {
+            this(question, answer, askedQuestions, List.of(), null, null, InterviewStep.PROBE);
+        }
+    }
+
+    record Turn(String question, String answer) {
     }
 
     record GeneratedQuestion(String content, String generator) {
