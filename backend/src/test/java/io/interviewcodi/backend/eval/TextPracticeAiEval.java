@@ -161,6 +161,10 @@ class TextPracticeAiEval {
         assertThat(LIMIT).isNotNegative();
         assertThat(DELAY_MILLIS).isNotNegative();
         String suite = System.getProperty("eval.suite", "conversation");
+        if (suite.equals("bank")) {
+            QuestionBankEval.evaluate(MODELS, EXECUTE, LIMIT, DELAY_MILLIS);
+            return;
+        }
         assertThat(suite).isEqualTo("conversation");
         List<EvalCase> cases = loadCases();
         long csCases = cases.stream().filter(item -> item.csQuestion() != null).count();
