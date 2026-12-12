@@ -180,6 +180,23 @@ public class AnswerRepository {
                 .optional();
     }
 
+    /** 재답변이 제출되면 이전 시도의 최신 교정본도 꼬리질문의 출발점으로 쓸 수 없다. */
+    public boolean isLatestAttempt(long revisionId) {
+        return jdbcClient.sql("""
+                        select exists (
+                            select 1 from answer_revisions r
+                            join answers a on a.id = r.answer_id and a.deleted_at is null
+                            where r.id = :revisionId and r.deleted_at is null
+                              and not exists (
+                                  select 1 from answers newer
+                                  where newer.question_id = a.question_id and newer.attempt_no > a.attempt_no
+                                    and newer.deleted_at is null))
+                        """)
+                .param("revisionId", revisionId)
+                .query(Boolean.class)
+                .single();
+    }
+
     /** 꼬리질문 생성 입력과 반영 확인에 쓰는 버전의 질문·본문. */
     public RevisionSource findRevisionSource(long revisionId) {
         return jdbcClient.sql("""

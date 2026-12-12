@@ -132,6 +132,7 @@ class ResumePracticeTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.startMode").value("RESUME"))
                 .andExpect(jsonPath("$.canProceed").value(true))
+                .andExpect(jsonPath("$.hasNextTopic").value(true))
                 .andExpect(jsonPath("$.readOnlyReason").doesNotExist())
                 .andExpect(jsonPath("$.resume.id").value(resume.id()))
                 .andExpect(jsonPath("$.resume.title").value("이력서"))
@@ -201,6 +202,8 @@ class ResumePracticeTest {
         skip(second)
                 .andExpect(jsonPath("$.sourceKind").value("RESUME"))
                 .andExpect(jsonPath("$.content").value("리뷰 규칙에서 본인 역할은 무엇이었나요?"));
+        mockMvc.perform(get("/api/practices/{id}", practiceId).cookie(me))
+                .andExpect(jsonPath("$.hasNextTopic").value(true));
         // 같은 경험의 질문을 다 쓰면 다른 경험(사내 위키 검색)의 질문이 아니라 고정 질문으로 간다.
         for (ExperienceQuestion preset : ExperienceQuestion.values()) {
             skip(currentQuestionId(practiceId))
@@ -209,6 +212,8 @@ class ResumePracticeTest {
                     .andExpect(jsonPath("$.content").value(preset.content()))
                     .andExpect(jsonPath("$.sourceQuote").doesNotExist());
         }
+        mockMvc.perform(get("/api/practices/{id}", practiceId).cookie(me))
+                .andExpect(jsonPath("$.hasNextTopic").value(false));
         skip(currentQuestionId(practiceId))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("NO_MORE_QUESTIONS"));
@@ -229,6 +234,7 @@ class ResumePracticeTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("IN_PROGRESS"))
                 .andExpect(jsonPath("$.canProceed").value(false))
+                .andExpect(jsonPath("$.hasNextTopic").value(false))
                 .andExpect(jsonPath("$.readOnlyReason").value("RESUME_DELETED"))
                 .andExpect(jsonPath("$.resume.deleted").value(true))
                 .andExpect(jsonPath("$.questions[0].sourceQuote")
@@ -236,6 +242,8 @@ class ResumePracticeTest {
                 .andExpect(jsonPath("$.questions[0].attempts[0].feedback.observation").value("관찰"));
         mockMvc.perform(get("/api/practices").cookie(me))
                 .andExpect(jsonPath("$.items[0].id").value(practiceId))
+                .andExpect(jsonPath("$.items[0].firstQuestion").value("응답 시간은 어떻게 재셨나요?"))
+                .andExpect(jsonPath("$.items[0].readOnlyReason").value("RESUME_DELETED"))
                 .andExpect(jsonPath("$.items[0].canProceed").value(false));
 
         expectResumeDeleted(write(post("/api/questions/{id}/answers", questionId))

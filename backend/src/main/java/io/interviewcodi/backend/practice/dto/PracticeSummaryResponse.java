@@ -5,6 +5,7 @@ import java.time.OffsetDateTime;
 public record PracticeSummaryResponse(
         long id,
         String startMode,
+        String csTopic,
         String status,
         OffsetDateTime createdAt,
         OffsetDateTime completedAt,
@@ -13,6 +14,9 @@ public record PracticeSummaryResponse(
         int answerCount,
         // 마지막 답변 시각. 며칠에 걸쳐 이어 한 연습도 실제로 답한 날로 달력에 묶는다. 답이 없으면 null.
         OffsetDateTime lastAnsweredAt,
-        boolean canProceed
+        boolean canProceed,
+        String readOnlyReason,
+        // 삭제되지 않은 첫 질문의 앞 100자. 남은 질문이 없으면 null.
+        String firstQuestion
 ) {
 }

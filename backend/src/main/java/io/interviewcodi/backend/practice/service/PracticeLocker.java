@@ -2,6 +2,7 @@ package io.interviewcodi.backend.practice.service;
 
 import io.interviewcodi.backend.common.error.BusinessException;
 import io.interviewcodi.backend.common.error.ErrorCode;
+import io.interviewcodi.backend.practice.domain.CsTopic;
 import io.interviewcodi.backend.practice.domain.PracticeStatus;
 import io.interviewcodi.backend.practice.repository.PracticeRepository;
 import io.interviewcodi.backend.practice.repository.ResumeRepository;
@@ -30,11 +31,11 @@ class PracticeLocker {
         return practiceRepository.lockForOwner(practiceId, userId)
                 .map(practice -> new ProgressLock(practice.status(),
                         practice.resumeId() != null && resumeRepository.lockSharedReturningDeleted(practice.resumeId()),
-                        practice.resumeExperienceId()));
+                        practice.resumeExperienceId(), practice.csTopic()));
     }
 
     /** @param resumeExperienceId 이력서 연습이 아니면 null */
-    record ProgressLock(PracticeStatus status, boolean resumeDeleted, Long resumeExperienceId) {
+    record ProgressLock(PracticeStatus status, boolean resumeDeleted, Long resumeExperienceId, CsTopic csTopic) {
 
         /** 마친 연습이면 {@code PRACTICE_COMPLETED}, 이력서를 지웠으면 {@code RESUME_DELETED}. */
         void requireProceedable() {
