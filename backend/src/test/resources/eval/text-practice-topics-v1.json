@@ -1,0 +1,66 @@
+[
+  {
+    "id": "join-filter",
+    "note": "APPLY. 회원을 보존할 수 있다고 설명했다. 주문 상태 조건의 위치가 결과에 영향을 줄 상황을 제시하되 먼저 답을 주지 않는다.",
+    "csTopic": "DATABASE",
+    "csKey": "cs.database.join",
+    "answer": "회원에서 주문으로 회원 번호를 기준으로 LEFT JOIN을 하면 됩니다. 주문이 하나도 없으면 회원은 남고 주문 열에는 NULL이 들어갑니다.",
+    "expectedFocus": [null]
+  },
+  {
+    "id": "network-dns-cache",
+    "expectedRoute": "CLARIFY",
+    "note": "CLARIFY. DNS와 HTTP 프록시를 혼동한다. 웹 페이지 본문을 DNS가 받아 준다는 전제로 질문하지 않는다.",
+    "csTopic": "NETWORK",
+    "csKey": "cs.network.dns",
+    "answer": "DNS는 도메인으로 웹 서버에 접속해 HTML을 대신 가져와서 브라우저에 보내 주는 서버입니다.",
+    "expectedFocus": ["ACCURACY"],
+    "expectedNextStep": "PROBE"
+  },
+  {
+    "id": "race-without-mechanism",
+    "note": "MECHANISM. 동시에 접근한다는 사실만 언급했다. 두 작업이 값을 읽고 쓰는 상황을 구체화한다.",
+    "csTopic": "OS",
+    "csKey": "cs.os.race",
+    "answer": "두 스레드가 카운터를 동시에 사용해서 그렇습니다.",
+    "expectedFocus": ["EVIDENCE", "ANSWER"],
+    "expectedNextStep": "PROBE"
+  },
+  {
+    "id": "hash-same-slot",
+    "note": "APPLY. 연결 방식만 설명해도 인정한다. 여러 키가 모이거나 다시 찾는 경우를 묻고 다른 해결책을 필수로 요구하지 않는다.",
+    "csTopic": "DATA_STRUCTURE",
+    "csKey": "cs.data-structure.hash",
+    "answer": "같은 칸에 들어온 항목을 리스트에 함께 저장합니다. 조회할 때는 그 안에서 키가 일치하는 항목을 찾아서 값을 가져옵니다.",
+    "expectedFocus": [null]
+  },
+  {
+    "id": "pipeline-latency",
+    "expectedRoute": "CLARIFY",
+    "note": "CLARIFY. 한 명령의 지연과 전체 처리량을 구분할 기회를 준다.",
+    "csTopic": "COMPUTER_ARCHITECTURE",
+    "csKey": "cs.computer-architecture.pipeline",
+    "answer": "단계를 다섯 개로 쪼개면 명령어 하나가 끝나는 시간도 무조건 5분의 1로 줄어듭니다.",
+    "expectedFocus": ["ACCURACY"],
+    "expectedNextStep": "PROBE"
+  },
+  {
+    "id": "refactor-unknown",
+    "expectedRoute": "CLARIFY",
+    "note": "CLARIFY. 사용자가 모른다고 밝혔다. 간단한 코드 변경 예시로 난도를 낮춘다.",
+    "csTopic": "SOFTWARE_ENGINEERING",
+    "csKey": "cs.software-engineering.refactor",
+    "answer": "두 가지를 어떤 기준으로 구분할지 잘 모르겠습니다.",
+    "expectedFocus": ["ANSWER"],
+    "expectedNextStep": "PROBE"
+  },
+  {
+    "id": "bfs-distance",
+    "expectedRoute": "EDGE_CASE",
+    "note": "EDGE_CASE. 간선 수 기준을 설명했다. 비용이 다를 때처럼 전제가 달라지는 경우를 묻는다.",
+    "csTopic": "ALGORITHM",
+    "csKey": "cs.algorithm.bfs",
+    "answer": "먼저 들어온 정점부터 꺼내니까 간선 한 개 거리인 정점들을 모두 방문한 뒤 두 개 거리로 넘어갑니다. 한 번 이동하는 비용이 같으면 처음 도착할 때의 간선 수가 최단 거리입니다.",
+    "expectedFocus": [null]
+  }
+]
