@@ -60,6 +60,13 @@ public class UserAccountService {
         return userRepository.lockForUpdate(userId);
     }
 
+    /** 탈퇴 트랜잭션에서 사용자 행을 잠근 뒤 호출한다. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public long kakaoUserId(long userId) {
+        return userRepository.findKakaoUserId(userId)
+                .orElseThrow(() -> new IllegalStateException("Locked user disappeared: " + userId));
+    }
+
     @Transactional(propagation = Propagation.MANDATORY)
     public void markWithdrawn(long userId) {
         userRepository.softDelete(userId);
