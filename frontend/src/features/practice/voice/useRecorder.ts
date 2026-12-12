@@ -38,7 +38,23 @@ type Session = {
   startedAt: number
   peak: number
   frame: number
+  stopTimer: number
   autoStopped: boolean
+}
+
+function prepareRecorder(stream: MediaStream) {
+  const mimeType = pickMimeType((type) => MediaRecorder.isTypeSupported(type))
+  const recorder = new MediaRecorder(stream, recorderOptions(mimeType))
+  const context = new AudioContext()
+  try {
+    const analyser = context.createAnalyser()
+    analyser.fftSize = 2048
+    context.createMediaStreamSource(stream).connect(analyser)
+    return { recorder, mimeType, context, analyser }
+  } catch (error) {
+    void context.close().catch(() => undefined)
+    throw error
+  }
 }
 
 /**
@@ -51,6 +67,7 @@ export function useRecorder() {
   )
   const session = useRef<Session | null>(null)
   const recordedUrl = useRef<string | null>(null)
+  const request = useRef(0)
 
   const release = useCallback(() => {
     const current = session.current
@@ -58,6 +75,10 @@ export function useRecorder() {
       return
     }
     cancelAnimationFrame(current.frame)
+    window.clearTimeout(current.stopTimer)
+    current.recorder.onstop = null
+    current.recorder.ondataavailable = null
+    current.recorder.onerror = null
     current.stream.getTracks().forEach((track) => track.stop())
     void current.context.close().catch(() => undefined)
     session.current = null
@@ -72,6 +93,7 @@ export function useRecorder() {
 
   useEffect(
     () => () => {
+      request.current++
       if (session.current?.recorder.state === 'recording') {
         session.current.recorder.onstop = null
         session.current.recorder.stop()
@@ -96,12 +118,14 @@ export function useRecorder() {
     }
     revoke()
     setState({ status: 'requesting' })
+    const requestId = ++request.current
     let stream: MediaStream
     try {
       stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true },
       })
     } catch (error) {
+      if (requestId !== request.current) return
       const name = error instanceof DOMException ? error.name : ''
       if (name === 'NotAllowedError' || name === 'SecurityError') {
         setState({ status: 'unavailable', reason: 'denied' })
@@ -113,12 +137,21 @@ export function useRecorder() {
       return
     }
 
-    const mimeType = pickMimeType((type) => MediaRecorder.isTypeSupported(type))
-    const recorder = new MediaRecorder(stream, recorderOptions(mimeType))
-    const context = new AudioContext()
-    const analyser = context.createAnalyser()
-    analyser.fftSize = 2048
-    context.createMediaStreamSource(stream).connect(analyser)
+    // 권한 창이 떠 있는 동안 글로 전환하거나 화면을 떠났으면 녹음을 시작하지 않는다.
+    if (requestId !== request.current) {
+      stream.getTracks().forEach((track) => track.stop())
+      return
+    }
+
+    let prepared: ReturnType<typeof prepareRecorder>
+    try {
+      prepared = prepareRecorder(stream)
+    } catch {
+      stream.getTracks().forEach((track) => track.stop())
+      setState({ status: 'error' })
+      return
+    }
+    const { recorder, mimeType, context, analyser } = prepared
     const samples = new Float32Array(analyser.fftSize)
 
     const current: Session = {
@@ -129,9 +162,16 @@ export function useRecorder() {
       startedAt: performance.now(),
       peak: 0,
       frame: 0,
+      stopTimer: 0,
       autoStopped: false,
     }
     session.current = current
+
+    const fail = () => {
+      release()
+      setState({ status: 'error' })
+    }
+    recorder.onerror = fail
 
     recorder.ondataavailable = (event) => {
       if (event.data.size > 0) {
@@ -156,15 +196,21 @@ export function useRecorder() {
       })
     }
 
+    const stopAtLimit = () => {
+      if (session.current !== current || recorder.state !== 'recording') return
+      current.autoStopped = true
+      recorder.stop()
+    }
+
     let lastDrawn = 0
     const measure = (now: number) => {
+      if (recorder.state !== 'recording') return
       analyser.getFloatTimeDomainData(samples)
       const level = rmsOf(samples)
       current.peak = Math.max(current.peak, level)
       const elapsedMs = now - current.startedAt
       if (elapsedMs >= MAX_DURATION_MS) {
-        current.autoStopped = true
-        recorder.stop()
+        stopAtLimit()
         return
       }
       if (now - lastDrawn >= LEVEL_UPDATE_MS) {
@@ -175,7 +221,14 @@ export function useRecorder() {
     }
 
     // 1초마다 조각을 받아 두면, 멈추는 순간 브라우저가 늦게 끝내도 앞부분을 잃지 않는다.
-    recorder.start(1000)
+    try {
+      recorder.start(1000)
+    } catch {
+      fail()
+      return
+    }
+    // 배경 탭에서 화면 갱신이 멈춰도 녹음을 마칠 수 있도록 별도 타이머를 둔다.
+    current.stopTimer = window.setTimeout(stopAtLimit, MAX_DURATION_MS)
     setState({ status: 'recording', elapsedMs: 0, level: 0 })
     current.frame = requestAnimationFrame(measure)
   }, [release, revoke])

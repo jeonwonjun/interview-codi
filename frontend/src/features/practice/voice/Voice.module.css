@@ -1,124 +1,126 @@
-.recorder {
+.recorder,
+.review {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--space-md);
-  padding: var(--space-lg) 0 var(--space-sm);
   text-align: center;
 }
 
-/* 녹음 버튼은 완전한 원형(DESIGN.md). 대기는 브랜드색, 녹음 중은 녹음 색으로 바뀌고 숨 쉬듯 퍼진다. */
+.recorder {
+  padding-top: var(--space-sm);
+}
+
 .recordButton {
-  position: relative;
-  display: inline-flex;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
+  gap: var(--space-md);
+  padding: 0 var(--space-sm);
+  border: none;
+  border-radius: var(--radius-card);
+  cursor: pointer;
+  background: transparent;
+  font: var(--type-button);
+}
+
+.startIcon,
+.stopIcon {
+  display: grid;
+  place-items: center;
   width: 72px;
   height: 72px;
-  border: none;
   border-radius: var(--radius-pill);
-  background: var(--color-brand);
   color: var(--color-on-brand);
-  cursor: pointer;
+  background: var(--color-brand);
+  box-shadow: 0 0 0 8px var(--color-brand-soft);
   transition:
     background-color var(--duration-fast) var(--ease-out),
     transform var(--duration-fast) var(--ease-out);
 }
 
-.recordButton:hover:not(:disabled) {
+.stopIcon {
+  background: var(--color-alert);
+  box-shadow: 0 0 0 8px var(--color-alert-soft);
+}
+
+.recordButton:hover:not(:disabled) .startIcon {
   background: var(--color-brand-hover);
 }
 
-.recordButton:active:not(:disabled) {
+.recordButton:active:not(:disabled) > span {
   transform: scale(0.96);
 }
 
 .recordButton:disabled {
-  opacity: 0.5;
-  cursor: default;
+  opacity: 0.55;
+  cursor: progress;
 }
 
-.recordButton:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 3px;
+.recordStatus,
+.recordLabel,
+.meter,
+.actions,
+.saved {
+  display: flex;
+  align-items: center;
 }
 
-.recording,
-.recording:hover:not(:disabled) {
-  background: var(--color-alert);
+.recordStatus {
+  width: min(100%, 360px);
+  justify-content: space-between;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-md);
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-control);
+  background: var(--color-alert-soft);
 }
 
-.recording::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  box-shadow: 0 0 0 0 var(--color-alert);
-  animation: ripple 1600ms var(--ease-out) infinite;
+.recordLabel {
+  gap: var(--space-sm);
+  font: var(--type-body-strong);
+  flex-shrink: 0;
 }
 
-@keyframes ripple {
-  from {
-    box-shadow: 0 0 0 0 rgba(225, 29, 72, 0.35);
-  }
-  to {
-    box-shadow: 0 0 0 16px rgba(225, 29, 72, 0);
-  }
+.recordLabel > span {
+  color: var(--color-alert);
 }
 
 .meter {
-  display: flex;
-  align-items: flex-end;
-  gap: 4px;
+  gap: 3px;
   height: 20px;
+  width: 81px;
+  min-width: 0;
 }
 
-.bar {
-  width: 6px;
+.bar,
+.barOn {
+  flex: 1;
   height: 6px;
   border-radius: var(--radius-pill);
-  background: var(--color-border);
-  transition: height var(--duration-fast) var(--ease-out);
-}
-
-.bar:nth-child(2),
-.bar:nth-child(4) {
-  height: 12px;
-}
-
-.bar:nth-child(3) {
-  height: 20px;
+  background: color-mix(in srgb, var(--color-alert) 18%, transparent);
+  transition:
+    height var(--duration-fast) var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out);
 }
 
 .barOn {
+  height: 18px;
   background: var(--color-alert);
 }
 
-.clock {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-sm);
+.clock,
+.reviewHeading {
   font: var(--type-title);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
+.label,
 .clockLimit {
   font: var(--type-caption);
   color: var(--color-text-secondary);
-}
-
-.recDot {
-  width: 8px;
-  height: 8px;
-  border-radius: var(--radius-pill);
-  background: var(--color-alert);
-  animation: blink 1200ms var(--ease-in-out) infinite;
-}
-
-@keyframes blink {
-  50% {
-    opacity: 0.25;
-  }
+  font-variant-numeric: tabular-nums;
 }
 
 .hint {
@@ -126,53 +128,22 @@
   color: var(--color-text-secondary);
 }
 
-.problem {
-  font: var(--type-body-strong);
-  color: var(--color-text);
-}
-
 .actions {
-  display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: var(--space-sm);
 }
 
-.review {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-}
-
 .reviewActions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: var(--space-sm);
+  margin-top: var(--space-xs);
+  width: min(100%, 400px);
 }
 
-.minorActions,
-.mainActions {
-  display: flex;
-  gap: var(--space-sm);
-}
-
-/* 좁은 화면에서는 주요 버튼 두 개를 한 줄에 나눠 채우고, 보조 버튼은 그 위에 둔다. */
-@media (max-width: 479px) {
-  .mainActions {
-    width: 100%;
-  }
-
-  .mainActions > * {
-    flex: 1;
-  }
-}
-
-.label {
-  font: var(--type-caption);
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
+.reviewActions > button {
+  padding-inline: var(--space-sm);
 }
 
 .player {
@@ -181,8 +152,6 @@
 }
 
 .saved {
-  display: flex;
-  align-items: center;
   gap: var(--space-md);
 }
 
@@ -191,22 +160,15 @@
   min-width: 0;
 }
 
-.visuallyHidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .recording::after,
-  .recDot {
-    animation: none;
+  .recordButton:active:not(:disabled) > span {
+    transform: none;
   }
 
-  .recordButton {
+  .bar,
+  .barOn,
+  .startIcon,
+  .stopIcon {
     transition: none;
   }
 }
