@@ -1,0 +1,67 @@
+name: interview-codi-release
+services:
+  db:
+    image: postgres:18.6
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: interview_codi
+      POSTGRES_PASSWORD: ${CODI_POSTGRES_PASSWORD:?}
+      DB_PASSWORD: ${CODI_DB_PASSWORD:?}
+    volumes:
+      - postgres:/var/lib/postgresql
+      - ./init-db.sql:/docker-entrypoint-initdb.d/10-init-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=\"$$DB_PASSWORD\" psql -h localhost -U codi -d interview_codi -c 'select 1' >/dev/null"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/interview_codi
+      DB_USERNAME: codi
+      DB_PASSWORD: ${CODI_DB_PASSWORD:?}
+      SESSION_COOKIE_SECURE: "true"
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
+      KAKAO_CLIENT_ID: ${CODI_KAKAO_CLIENT_ID:?}
+      KAKAO_CLIENT_SECRET: ${CODI_KAKAO_CLIENT_SECRET:?}
+      KAKAO_ADMIN_KEY: ${CODI_KAKAO_ADMIN_KEY:?}
+      AI_PROVIDER: openai
+      STT_PROVIDER: openai
+      OPENAI_API_KEY: ${CODI_OPENAI_API_KEY:?}
+      PRACTICE_AI_WORKER_CONCURRENCY: ${CODI_WORKERS:-2}
+      ACCOUNT_PURGE_ENABLED: "true"
+      ACCOUNT_PURGE_RETENTION: 30d
+      RECORDING_DIR: /recordings
+    volumes:
+      - recordings:/recordings
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: web
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      SITE_HOST: ${CODI_HOST:?}
+      HTTPS_PORT: ${CODI_HTTPS_PORT:-8443}
+    ports:
+      - "${CODI_BIND:-127.0.0.1}:${CODI_HTTP_PORT:-8081}:80"
+      - "${CODI_BIND:-127.0.0.1}:${CODI_HTTPS_PORT:-8443}:${CODI_HTTPS_PORT:-8443}"
+    volumes:
+      - certificates:/data
+
+volumes:
+  postgres:
+  recordings:
+  certificates:
