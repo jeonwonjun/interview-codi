@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { matchPath, NavLink, useLocation } from 'react-router'
+import { matchPath, Link, useLocation } from 'react-router'
 import styles from './NavTabs.module.css'
 
 type Tab = { to: string; label: string }
@@ -10,9 +10,9 @@ type Indicator = { x: number; width: number; visible: boolean } | null
  * 상단 화면 이동 탭. 선택된 탭 뒤의 알약이 다음 탭으로 미끄러져 간다(DESIGN.md Motion).
  * 주소가 어느 탭과도 정확히 맞지 않으면(연습 상세 등) 알약을 숨긴다.
  */
-export function NavTabs({ tabs, label }: { tabs: Tab[]; label: string }) {
+export function NavTabs({ tabs, label, activeTo }: { tabs: Tab[]; label: string; activeTo?: string }) {
   const { pathname } = useLocation()
-  const activeIndex = tabs.findIndex((tab) => matchPath({ path: tab.to, end: true }, pathname))
+  const activeIndex = tabs.findIndex((tab) => matchPath({ path: tab.to, end: true }, activeTo ?? pathname))
   const listRef = useRef<HTMLDivElement>(null)
   const [indicator, setIndicator] = useState<Indicator>(null)
   // 처음 자리를 잡을 때는 미끄러지지 않고 바로 그 자리에 둔다.
@@ -61,10 +61,10 @@ export function NavTabs({ tabs, label }: { tabs: Tab[]; label: string }) {
               : { opacity: 0 }
           }
         />
-        {tabs.map((tab) => (
-          <NavLink key={tab.to} to={tab.to} end className={styles.tab}>
+        {tabs.map((tab, index) => (
+          <Link key={tab.to} to={tab.to} aria-current={index === activeIndex ? 'page' : undefined} className={styles.tab}>
             {tab.label}
-          </NavLink>
+          </Link>
         ))}
       </div>
     </nav>

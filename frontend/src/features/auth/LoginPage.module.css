@@ -1,81 +1,247 @@
-.hero {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-lg);
-  padding: var(--space-3xl) 0 var(--space-2xl);
+.landing {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr minmax(0, 1.17fr);
+  gap: clamp(48px, 7vw, 108px);
+  min-height: calc(100svh - 128px);
+  padding-block: var(--space-3xl);
+  margin: 0 auto;
 }
 
-.eyebrow {
-  font: var(--type-caption);
-  align-self: flex-start;
-  padding: var(--space-xs) var(--space-md);
-  border-radius: var(--radius-pill);
-  background: var(--color-brand-soft);
+.hero {
+  max-width: 420px;
+}
+
+.eyebrow,
+.label,
+.voice,
+.next {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  font: var(--type-button-sm);
   color: var(--color-brand-text);
 }
 
 .title {
-  font: var(--type-display);
-  letter-spacing: var(--tracking-display);
+  margin: var(--space-lg) 0 var(--space-xl);
+  font: 700 clamp(36px, 3.7vw, 52px) / 1.28 var(--font-display);
+  letter-spacing: -0.045em;
+}
+
+.title span,
+.scene strong {
+  color: var(--color-brand-text);
 }
 
 .lead {
   font: var(--type-body-lg);
-  color: var(--color-text);
+  color: var(--color-text-secondary);
+  margin-bottom: var(--space-2xl);
 }
 
-.card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xl);
-  padding: var(--space-xl);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card);
-  background: var(--color-surface);
-}
-
-.steps {
-  display: grid;
-  gap: var(--space-md);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.step {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-md);
-  color: var(--color-text);
-}
-
-.stepNumber {
-  font: var(--type-caption);
-  font-weight: 600;
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-pill);
-  background: var(--color-brand-soft);
-  color: var(--color-brand-text);
-  font-variant-numeric: tabular-nums;
+.hero a {
+  margin-top: var(--space-lg);
 }
 
 .note {
   font: var(--type-caption);
-  font-weight: 400;
   color: var(--color-text-secondary);
+  margin-top: var(--space-md);
   text-align: center;
 }
 
-@media (max-width: 767px) {
-  .hero {
-    padding-top: var(--space-2xl);
+.preview {
+  position: relative;
+  isolation: isolate;
+}
+
+.preview::before {
+  content: '';
+  position: absolute;
+  inset: -20% -6%;
+  z-index: -1;
+  background: radial-gradient(ellipse, color-mix(in srgb, var(--color-brand) 15%, transparent), transparent 71%);
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-2xl);
+  border-radius: var(--radius-card);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-float);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.count {
+  font: var(--type-caption);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.question {
+  font: var(--type-question);
+  letter-spacing: var(--tracking-display);
+  text-wrap: balance;
+  margin: var(--space-lg) 0 var(--space-xl);
+}
+
+.answer {
+  flex: 1;
+  display: grid;
+  align-content: center;
+  min-height: 230px;
+  padding-block: var(--space-lg);
+  border-block: 1px solid var(--color-border);
+}
+
+.scene {
+  display: grid;
+  gap: var(--space-md);
+  animation: arrive var(--duration-base) var(--ease-out);
+}
+
+.voice {
+  color: var(--color-text-secondary);
+  font: var(--type-caption);
+}
+
+.wave {
+  display: flex;
+  align-items: center;
+  gap: 1.15%;
+  margin: var(--space-sm) 0;
+  height: 40px;
+}
+
+.wave i {
+  flex: 1;
+  border-radius: var(--radius-pill);
+  background: var(--color-brand);
+  opacity: 0.7;
+}
+
+.wave i:nth-child(3n + 1) {
+  opacity: 0.45;
+}
+
+.tip,
+.review {
+  display: grid;
+  gap: var(--space-xs);
+  padding: var(--space-md) var(--space-lg);
+  border-radius: var(--radius-control);
+  font-size: 15px;
+  background: var(--color-brand-soft);
+}
+
+.tip {
+  background: var(--color-improve-soft);
+}
+
+.tip .label {
+  color: var(--color-text);
+}
+
+.tip svg {
+  color: var(--color-improve);
+}
+
+.next,
+.steps button {
+  justify-content: center;
+  background: none;
+  border: none;
+  cursor: pointer;
+  min-height: 48px;
+  border-radius: var(--radius-control);
+  transition: background var(--duration-fast) var(--ease-out);
+}
+
+.next {
+  margin: var(--space-md) 0 calc(-1 * var(--space-md));
+  width: 100%;
+}
+
+.next:hover {
+  background: var(--color-brand-soft);
+}
+
+.steps {
+  display: flex;
+  justify-content: center;
+  margin-top: var(--space-lg);
+  gap: var(--space-sm);
+}
+
+.steps button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  font: var(--type-button-sm);
+  color: var(--color-text-secondary);
+  padding: 0 var(--space-md);
+}
+
+.steps span {
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  background: var(--color-border);
+  width: 22px;
+  height: 22px;
+  font: var(--type-caption);
+}
+
+.steps button[aria-pressed='true'] {
+  color: var(--color-brand-text);
+}
+
+.steps button[aria-pressed='true'] span {
+  color: var(--color-on-brand);
+  background: var(--color-brand-hover);
+}
+
+.steps button:hover {
+  background: var(--color-surface);
+}
+
+@keyframes arrive {
+  from { opacity: 0; transform: translateY(6px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scene { animation: none; }
+}
+
+@media (max-width: 899px) {
+  .landing {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 520px;
+    gap: var(--space-2xl);
+    padding-block: var(--space-xl);
   }
 
-  .card {
-    padding: var(--space-card-mobile);
+  .hero {
+    margin: auto;
+    text-align: center;
+    width: 100%;
   }
+
+  .eyebrow { justify-content: center; font: var(--type-caption); }
+  .title { margin-block: var(--space-md); font-size: clamp(29px, 8vw, 38px); }
+  .lead { margin-bottom: var(--space-xl); font: var(--type-body); }
+  .preview::before { inset: -16px; }
+  .panel { padding: var(--space-card-mobile); }
+  .question { margin: var(--space-md) 0 var(--space-lg); }
+  .steps { gap: var(--space-xs); margin-top: var(--space-sm); }
+  .steps button { gap: var(--space-xs); font: var(--type-caption); padding: 0 var(--space-xs); }
+  .steps span { width: 18px; height: 18px; }
 }

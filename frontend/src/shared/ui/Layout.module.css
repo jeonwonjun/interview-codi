@@ -3,9 +3,9 @@
   align-items: center;
   justify-content: space-between;
   height: 64px;
-  max-width: var(--page-max-width);
+  max-width: 1120px;
   margin: 0 auto;
-  padding: 0 var(--space-lg);
+  padding: 0 clamp(16px, 4vw, 48px);
 }
 
 .brand {
@@ -24,7 +24,7 @@
 }
 
 .main {
-  max-width: var(--page-max-width);
+  max-width: 1120px;
   margin: 0 auto;
-  padding: 0 var(--space-lg) var(--space-4xl);
+  padding: 0 clamp(16px, 4vw, 48px) var(--space-4xl);
 }

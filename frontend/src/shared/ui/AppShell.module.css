@@ -208,3 +208,10 @@
     transform: none;
   }
 }
+
+/* 녹음 버튼 위치를 유지하면서 탐색과 보조 정보를 잠시 접는다. */
+.shell:has([data-recording]) :is(.aside, .sideNav, .sideLogout, .bottomTabs, .topActions) {
+  visibility: hidden;
+}
+
+.main, .primary { min-width: 0; }
