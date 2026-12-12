@@ -5,11 +5,11 @@ import java.util.List;
 import java.util.Map;
 import tools.jackson.databind.JsonNode;
 
-/** LLM으로 이력서의 경험과 질문을 찾는다. 프롬프트는 {@code prompts/resume-analysis-v2.md}. */
+/** LLM으로 이력서의 경험과 질문을 찾는다. 프롬프트는 {@code prompts/resume-analysis-v3.md}. */
 public class LlmResumeAnalyzer implements ResumeAnalyzer {
 
-    public static final String PROMPT = "resume-analysis-v2";
-    // 경험 5개 × 질문 3개와 인용문. 추론 토큰도 출력 토큰에 포함된다.
+    public static final String PROMPT = "resume-analysis-v3";
+    // 최대 경험 5개 × 질문 3개와 인용문. 추론 토큰도 출력 토큰에 포함된다.
     private static final int MAX_OUTPUT_TOKENS = 8_192;
     private static final Map<String, Object> QUESTION = Map.of(
             "type", "object",
@@ -23,7 +23,8 @@ public class LlmResumeAnalyzer implements ResumeAnalyzer {
             "properties", Map.of(
                     "name", Map.of("type", "string"),
                     "summary", Map.of("type", "string"),
-                    "questions", Map.of("type", "array", "items", QUESTION)),
+                    "questions", Map.of("type", "array", "items", QUESTION,
+                            "description", "서로 다른 근거 또는 판단을 확인하는 독립적인 질문 1~3개를 우선순위대로")),
             "required", List.of("name", "summary", "questions"),
             "additionalProperties", false);
     private static final Map<String, Object> SCHEMA = Map.of(

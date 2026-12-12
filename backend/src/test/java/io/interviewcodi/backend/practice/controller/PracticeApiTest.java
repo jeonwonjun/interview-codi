@@ -90,6 +90,19 @@ class PracticeApiTest {
     }
 
     @Test
+    @DisplayName("본인이 본 프로젝트 질문을 뒤로 미루고 삭제된 연습은 순서에 반영하지 않는다")
+    void rotatesExperienceTopics() throws Exception {
+        long first = createPractice(me);
+        createPractice(me);
+        mockMvc.perform(write(delete("/api/practices/{id}", first), me)).andExpect(status().isNoContent());
+
+        long next = createPractice(me);
+
+        mockMvc.perform(get("/api/practices/{id}", next).cookie(me))
+                .andExpect(jsonPath("$.questions[0].content").value(ExperienceQuestion.ROLE.content()));
+    }
+
+    @Test
     @DisplayName("알 수 없는 시작 방식은 받지 않는다")
     void rejectsUnsupportedStartMode() throws Exception {
         for (String body : List.of("{\"startMode\":\"NOPE\"}", "{}")) {

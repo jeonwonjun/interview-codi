@@ -70,7 +70,8 @@ public class PracticeService {
         userAccountService.lockActiveUser(userId);
         if (StartMode.EXPERIENCE.name().equals(request.startMode())) {
             long practiceId = practiceRepository.insert(userId, StartMode.EXPERIENCE);
-            questionRepository.insertPreset(practiceId, 1, ExperienceQuestion.first());
+            List<String> recentKeys = questionRepository.findRecentExperienceKeys(userId);
+            questionRepository.insertPreset(practiceId, 1, ExperienceQuestion.first(recentKeys));
             return practiceId;
         }
         if (StartMode.RESUME.name().equals(request.startMode())) {
