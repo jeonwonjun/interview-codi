@@ -49,11 +49,11 @@ class LocalDiskRecordingStorage implements RecordingStorage {
     }
 
     @Override
-    public void deleteOrphan(String key) {
+    public void delete(String key) {
         try {
             Files.deleteIfExists(resolve(key));
         } catch (IOException ex) {
-            throw new UncheckedIOException("Failed to delete orphan recording", ex);
+            throw new UncheckedIOException("Failed to delete recording", ex);
         }
     }
 

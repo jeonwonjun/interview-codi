@@ -13,8 +13,9 @@ public interface RecordingStorage {
     Resource load(String key);
 
     /**
-     * 파일을 실제로 지운다. DB에 기록되지 못한 파일(저장 뒤 트랜잭션 실패)을 치울 때만 쓴다.
-     * 사용자가 지운 녹음은 행에 삭제 시각만 찍고 파일은 남긴다.
+     * 파일을 실제로 지운다. 없는 파일이면 아무것도 하지 않는다.
+     * DB에 기록되지 못한 파일(저장 뒤 트랜잭션 실패)과 보관 기간이 지난 녹음을 파기할 때 쓴다.
+     * 사용자가 녹음을 지우면 먼저 행에 삭제 시각만 찍는다(결정 기록 0011).
      */
-    void deleteOrphan(String key);
+    void delete(String key);
 }
