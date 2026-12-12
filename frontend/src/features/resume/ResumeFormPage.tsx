@@ -5,6 +5,7 @@ import { ApiError } from '../../shared/api/client'
 import { Button } from '../../shared/ui/Button'
 import { Card } from '../../shared/ui/Card'
 import { ErrorBanner } from '../../shared/ui/ErrorBanner'
+import { Pending } from '../../shared/ui/Pending'
 import { TextArea } from '../../shared/ui/TextArea'
 import { TextField } from '../../shared/ui/TextField'
 import { lengthOf, MAX_CONTENT_LENGTH, MAX_PDF_BYTES, MAX_TITLE_LENGTH, resumeApi } from './resumeApi'
@@ -54,7 +55,7 @@ export function ResumeFormPage() {
   const contentLength = lengthOf(content.trim())
   const titleLength = lengthOf(title.trim())
   const tooLong = lengthOf(content) > MAX_CONTENT_LENGTH
-  const canSave = titleLength > 0 && contentLength > 0 && !tooLong && !extracting
+  const canSave = !saving && titleLength > 0 && contentLength > 0 && !tooLong && !extracting
 
   const choosePdf = async (file: File | undefined) => {
     if (!file) {
@@ -83,6 +84,7 @@ export function ResumeFormPage() {
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault()
+    if (!canSave) return
     setSaving(true)
     setError(null)
     try {
@@ -100,7 +102,7 @@ export function ResumeFormPage() {
   }
 
   if (loadingSource) {
-    return null
+    return <Pending>원본 이력서를 불러오고 있어요.</Pending>
   }
 
   return (
@@ -120,6 +122,7 @@ export function ResumeFormPage() {
         <form className={styles.form} onSubmit={save}>
           <TextField
             label="이력서 이름"
+            disabled={extracting || saving}
             value={title}
             maxLength={MAX_TITLE_LENGTH}
             placeholder="예: 백엔드 지원용 이력서"
@@ -148,26 +151,34 @@ export function ResumeFormPage() {
             >
               PDF에서 불러오기
             </Button>
-            <span className={styles.caption}>5MB, 10쪽까지. 파일은 저장하지 않고 글만 불러와요.</span>
+            <span className={styles.caption}>
+              {extracting ? 'PDF에서 글을 읽고 있어요.' : '5MB, 10쪽까지. 서버에서 글만 추출하고 PDF 원본은 보관하지 않아요.'}
+            </span>
           </div>
 
           <TextArea
             label="이력서 내용"
+            disabled={extracting || saving}
             value={content}
-            placeholder="이력서 내용을 붙여넣어 주세요. 이메일·전화번호는 AI에 보낼 때 가려요. 주소처럼 필요 없는 정보는 빼도 돼요."
+            placeholder="프로젝트에서 맡은 일과 해결한 문제가 담긴 이력서 내용을 붙여넣어 주세요."
             hint={tooLong ? undefined : notice ?? `${lengthOf(content).toLocaleString()} / ${MAX_CONTENT_LENGTH.toLocaleString()}자`}
             error={
               tooLong
                 ? `${lengthOf(content).toLocaleString()}자예요. ${MAX_CONTENT_LENGTH.toLocaleString()}자까지 저장할 수 있어요. 연습할 경험 위주로 줄여 주세요.`
                 : undefined
             }
-            rows={14}
+            rows={9}
             onChange={(event) => {
               setContent(event.target.value)
               setNotice(null)
             }}
           />
 
+          <div className={styles.privacy}>
+            <strong>저장 전에 내용을 확인해 주세요</strong>
+            <p>저장하면 이 본문이 서버에 남아요. 질문을 만들 때는 이메일과 전화번호를 가린 뒤 AI에 보내요. 이름이나 주소 등 불필요한 정보는 미리 지워 주세요.</p>
+            <p>이력서를 지워도 이미 만든 질문과 근거 문장은 연습 기록에 남아요.</p>
+          </div>
           <div className={styles.actions}>
             <Button variant="ghost" onClick={() => navigate(fromId != null ? `/resumes/${fromId}` : '/resumes')} disabled={saving}>
               취소
