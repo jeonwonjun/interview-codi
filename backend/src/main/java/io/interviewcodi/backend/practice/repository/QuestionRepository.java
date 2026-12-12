@@ -113,8 +113,24 @@ public class QuestionRepository {
                 .single();
     }
 
+    public List<String> findRecentExperienceKeys(long userId) {
+        return jdbcClient.sql("""
+                        select q.preset_key from questions q
+                        join practices p on p.id = q.practice_id
+                        where p.user_id = :userId and p.start_mode = 'EXPERIENCE' and p.deleted_at is null
+                          and q.source_kind = 'EXPERIENCE_PRESET' and q.deleted_at is null
+                        group by q.preset_key order by max(q.id) desc
+                        """)
+                .param("userId", userId)
+                .query(String.class)
+                .list();
+    }
+
     public List<String> findUsedPresetKeys(long practiceId) {
-        return jdbcClient.sql("select preset_key from questions where practice_id = :practiceId and preset_key is not null")
+        return jdbcClient.sql("""
+                        select preset_key from questions
+                        where practice_id = :practiceId and preset_key is not null and deleted_at is null
+                        """)
                 .param("practiceId", practiceId)
                 .query(String.class)
                 .list();
