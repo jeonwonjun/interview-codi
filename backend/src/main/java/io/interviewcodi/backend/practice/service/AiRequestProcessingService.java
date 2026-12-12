@@ -2,9 +2,7 @@ package io.interviewcodi.backend.practice.service;
 
 import io.interviewcodi.backend.practice.client.AiGenerationException;
 import io.interviewcodi.backend.practice.client.FeedbackGenerator;
-import io.interviewcodi.backend.practice.client.FeedbackGenerator.GeneratedFeedback;
 import io.interviewcodi.backend.practice.client.FollowUpQuestionGenerator;
-import io.interviewcodi.backend.practice.client.FollowUpQuestionGenerator.GeneratedQuestion;
 import io.interviewcodi.backend.practice.client.ResumeAnalyzer;
 import io.interviewcodi.backend.practice.client.ResumeAnalyzer.GeneratedAnalysis;
 import io.interviewcodi.backend.practice.client.ResumeAnalyzer.ResumeAnalysisInput;
@@ -106,11 +104,15 @@ public class AiRequestProcessingService {
             return analyzeAndApply(request);
         }
         if (request.kind() == AiRequestKind.FEEDBACK) {
-            GeneratedFeedback feedback = feedbackGenerator.generate(queue.loadFeedbackInput(request));
-            return queue.applyFeedback(request, feedback);
+            return queue.loadFeedbackInput(request)
+                    .map(feedbackGenerator::generate)
+                    .map(feedback -> queue.applyFeedback(request, feedback))
+                    .orElse(Outcome.DISCARDED);
         }
-        GeneratedQuestion question = followUpQuestionGenerator.generate(queue.loadFollowUpInput(request));
-        return queue.applyFollowUp(request, question);
+        return queue.loadFollowUpInput(request)
+                .map(followUpQuestionGenerator::generate)
+                .map(question -> queue.applyFollowUp(request, question))
+                .orElse(Outcome.DISCARDED);
     }
 
     /**
