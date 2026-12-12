@@ -21,6 +21,7 @@ function practiceWith(attempts: AnswerAttempt[]): Practice {
   return {
     id: 1,
     startMode: 'EXPERIENCE',
+    csTopic: null,
     status: 'IN_PROGRESS',
     createdAt: '2026-11-19T10:00:00Z',
     completedAt: null,

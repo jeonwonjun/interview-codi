@@ -12,6 +12,7 @@ function summary(id: number, createdAt: Date, answerCount: number, lastAnsweredA
     lastAnsweredAt: answerCount > 0 ? (lastAnsweredAt ?? createdAt).toISOString() : null,
     id,
     startMode: 'EXPERIENCE',
+    csTopic: null,
     status: 'COMPLETED',
     createdAt: createdAt.toISOString(),
     completedAt: null,

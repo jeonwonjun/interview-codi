@@ -25,6 +25,8 @@ export type Feedback = {
   suggestion: string | null
   suggestionFocus: 'ACCURACY' | 'ANSWER' | 'EVIDENCE' | 'ORDER' | null
   previousReview: string | null
+  /** 해당 답변 버전에서 권하는 진행 방식. 이전 응답에는 없을 수 있다. */
+  nextStep?: 'PROBE' | 'CLARIFY_CHANGE' | 'NEXT_TOPIC'
 }
 
 export type AnswerRevision = { id: number; revisionNo: number; content: string }
@@ -51,11 +53,16 @@ export function hasRevision(attempt: AnswerAttempt | undefined): attempt is Tran
   return attempt?.currentRevision != null
 }
 
+export function currentFeedback(attempt: AnswerAttempt | undefined): Feedback | null {
+  if (!attempt?.feedback || attempt.feedback.answerRevisionId !== attempt.currentRevision?.id) return null
+  return attempt.feedback
+}
+
 export type Question = {
   id: number
   orderNo: number
   content: string
-  sourceKind: 'EXPERIENCE_PRESET' | 'FOLLOW_UP' | 'RESUME'
+  sourceKind: 'EXPERIENCE_PRESET' | 'CS_PRESET' | 'FOLLOW_UP' | 'RESUME'
   /** 이력서 질문의 근거 문장(이력서 원문 그대로). 이력서를 지워도 남는다. 다른 질문은 null. */
   sourceQuote: string | null
   skipped: boolean
@@ -63,9 +70,21 @@ export type Question = {
   attempts: AnswerAttempt[]
 }
 
+export const CS_TOPICS = [
+  'DATABASE',
+  'NETWORK',
+  'DATA_STRUCTURE',
+  'ALGORITHM',
+  'OS',
+  'COMPUTER_ARCHITECTURE',
+  'SOFTWARE_ENGINEERING',
+] as const
+export type CsTopic = (typeof CS_TOPICS)[number]
+
 export type Practice = {
   id: number
-  startMode: 'EXPERIENCE' | 'RESUME'
+  startMode: 'EXPERIENCE' | 'RESUME' | 'CS'
+  csTopic: CsTopic | null
   status: 'IN_PROGRESS' | 'COMPLETED'
   createdAt: string
   completedAt: string | null
@@ -75,6 +94,8 @@ export type Practice = {
   resume: PracticeResume | null
   questions: Question[]
   followUpRequest: AiRequest | null
+  /** 기본 질문이 모두 나왔어도 답변에 대한 꼬리질문은 받을 수 있다. */
+  hasNextTopic?: boolean
 }
 
 export type PracticeResume = {
@@ -86,7 +107,10 @@ export type PracticeResume = {
 
 export type PracticeSummary = {
   id: number
-  startMode: 'EXPERIENCE' | 'RESUME'
+  firstQuestion?: string | null
+  readOnlyReason?: Practice['readOnlyReason']
+  startMode: Practice['startMode']
+  csTopic: CsTopic | null
   status: 'IN_PROGRESS' | 'COMPLETED'
   createdAt: string
   completedAt: string | null
@@ -100,7 +124,7 @@ export type PracticeSummary = {
 
 export const ACTIVE_STATUSES: AiRequestStatus[] = ['PENDING', 'RUNNING']
 
-export function isActive(request: AiRequest | null | undefined): request is AiRequest {
+export function isActive(request: AiRequest | null | undefined): request is AiRequest & { status: 'PENDING' | 'RUNNING' } {
   return request != null && ACTIVE_STATUSES.includes(request.status)
 }
 
@@ -121,6 +145,7 @@ function extensionOf(mimeType: string): string {
 
 export const practiceApi = {
   create: () => api.post<Practice>('/api/practices', { startMode: 'EXPERIENCE' }),
+  createCs: (csTopic: CsTopic) => api.post<Practice>('/api/practices', { startMode: 'CS', csTopic }),
   createFromResume: (resumeId: number, experienceId: number) =>
     api.post<Practice>('/api/practices', { startMode: 'RESUME', resumeId, experienceId }),
   list: () => api.get<{ items: PracticeSummary[] }>('/api/practices').then((response) => response.items),
